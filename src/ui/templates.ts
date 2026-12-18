@@ -1,4 +1,4 @@
-// Declarative non-reactive lit-html UI templates for Beat Survivor
+// Declarative non-reactive lit-html UI templates for DrumShot
 // Single source of truth: Kit Legend, Discography, Upgrade Cards, Modals & 4-Bar Sequencer!
 
 import { html, nothing, render, type TemplateResult } from 'lit-html';
@@ -215,7 +215,7 @@ export function renderHomeHub(container: HTMLElement, props: HomeHubProps): void
   const legendEntries: Array<{ color: string; title: string; subtitle: string }> = [
     { color: WEAPON_DEFS.snare.color, title: 'Snare (1× · g · ◆)', subtitle: 'Bolt · Wide Ghost Pulse · Rimshot Spray' },
     { color: WEAPON_DEFS.kick.color, title: WEAPON_DEFS.kick.name, subtitle: '0-DMG rear-only pushback cone' },
-    { color: WEAPON_DEFS.hihat.color, title: 'Hi-Hat (· / ○ / ✕)', subtitle: 'Short-range ring · 360° Diffuse · Snap Clamp' },
+    { color: WEAPON_DEFS.hihat.color, title: 'Hi-Hat (· / ○ / ✕)', subtitle: 'Ring at d · Open 0→2d · Pedal d→2d · Clamp 2d→d' },
     { color: WEAPON_DEFS.ride.color, title: 'Ride (Bow · Bell ▲)', subtitle: 'Wide frost fan · Tight focus bell' },
     { color: WEAPON_DEFS.crash.color, title: WEAPON_DEFS.crash.name, subtitle: WEAPON_DEFS.crash.role },
     { color: WEAPON_DEFS.china.color, title: 'China Flame Arc', subtitle: 'Peaks at aim depth & burns' },
@@ -229,7 +229,7 @@ export function renderHomeHub(container: HTMLElement, props: HomeHubProps): void
         <div class="home-top">
           <div>
             <div class="eyebrow">4/4 METER DRUM SHOOTER • HOME HUB</div>
-            <h1>BEAT SURVIVOR</h1>
+            <h1>DRUMSHOT</h1>
           </div>
           <div class="home-career-strip">
             <div class="career-stat">
@@ -383,13 +383,23 @@ export function renderUpgradeModal(container: HTMLElement, props: UpgradeModalPr
   render(
     html`
       <div class="modal levelup-modal">
-        <div class="eyebrow gold-text">★ BONUS ENEMY DEFEATED — ADD A LAYER</div>
+        <div class="eyebrow gold-text">★ BONUS ORBITER DOWN — ADD A LAYER</div>
         <h2>
           ${props.categoryLabel && props.categoryColor
             ? html`<span style=${`color:${props.categoryColor}`}>${props.categoryLabel}</span> — Pick Your
                 ${props.categoryName} Upgrade`
             : 'Shape Your Beat From Scratch'}
         </h2>
+
+        <div id="bonus-timeout-wrap" class="bonus-timeout-wrap">
+          <div class="bonus-timeout-hdr">
+            <span>GROOVE STAYS LIVE • AUTO-PICKS AFTER 4 BARS</span>
+            <strong id="bonus-timeout-text">4 BARS LEFT</strong>
+          </div>
+          <div class="bonus-timeout-track">
+            <div id="bonus-timeout-fill" class="bonus-timeout-fill" style="width: 100%"></div>
+          </div>
+        </div>
 
         ${!freestyleCard
           ? html`

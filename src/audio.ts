@@ -334,13 +334,13 @@ export class BeatAudioEngine {
         this._playSplash(time, dynVel, level);
         break;
       case 'hitom':
-        this._playTom(time, dynVel, level, jitter, 250, 0.14);
+        this._playTom(time, dynVel, level, jitter, 195, 0.3);
         break;
       case 'midtom':
-        this._playTom(time, dynVel, level, jitter, 174, 0.19);
+        this._playTom(time, dynVel, level, jitter, 142, 0.38);
         break;
       case 'lotom':
-        this._playTom(time, dynVel, level, jitter, 114, 0.27);
+        this._playTom(time, dynVel, level, jitter, 94, 0.5);
         break;
       case 'splash_lob':
         break;
@@ -587,37 +587,76 @@ export class BeatAudioEngine {
     const comp = this.compressor!;
     this._chokeOpenHat(time);
 
+    // Authentic foot-closed hi-hat "CHICK!": two bronze cymbals slapping shut
+    // 1. Crisp air-chuff + high cymbal sizzle snapping shut quickly
+    const decay = 0.072;
     const noise = ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
 
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(4200 * jitter, time);
-    bp.Q.setValueAtTime(2.6, time);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(5800 * jitter, time);
+
+    const peak = ctx.createBiquadFilter();
+    peak.type = 'peaking';
+    peak.frequency.setValueAtTime(9400, time);
+    peak.Q.setValueAtTime(1.1, time);
+    peak.gain.setValueAtTime(5.5, time);
 
     const nGain = ctx.createGain();
     nGain.gain.setValueAtTime(0.001, time);
-    nGain.gain.linearRampToValueAtTime(0.54 * vel, time + 0.002);
-    nGain.gain.exponentialRampToValueAtTime(0.0008, time + 0.036);
+    // Slight 7ms "ch-K!" swell as the two cymbal rims meet, then tight choked cutoff
+    nGain.gain.linearRampToValueAtTime(0.18 * vel, time + 0.004);
+    nGain.gain.linearRampToValueAtTime(0.48 * vel, time + 0.011);
+    nGain.gain.exponentialRampToValueAtTime(0.0008, time + decay);
 
-    noise.connect(bp);
-    bp.connect(nGain);
+    noise.connect(hp);
+    hp.connect(peak);
+    peak.connect(nGain);
     nGain.connect(comp);
     noise.start(time);
-    noise.stop(time + 0.045);
+    noise.stop(time + decay + 0.015);
 
-    const clack = ctx.createOscillator();
-    const clackGain = ctx.createGain();
-    clack.type = 'triangle';
-    clack.frequency.setValueAtTime(1180 * jitter, time);
-    clack.frequency.exponentialRampToValueAtTime(460 * jitter, time + 0.024);
-    clackGain.gain.setValueAtTime(0.24 * vel, time);
-    clackGain.gain.exponentialRampToValueAtTime(0.001, time + 0.028);
+    // 2. Same 6-oscillator bronze metallic hi-hat shimmer as Open/Closed, tightly choked
+    const metalRatios = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
+    const metalFilter = ctx.createBiquadFilter();
+    metalFilter.type = 'highpass';
+    metalFilter.frequency.setValueAtTime(6600, time);
 
-    clack.connect(clackGain);
-    clackGain.connect(comp);
-    clack.start(time);
-    clack.stop(time + 0.035);
+    const metalGain = ctx.createGain();
+    metalGain.gain.setValueAtTime(0.001, time);
+    metalGain.gain.linearRampToValueAtTime(0.14 * vel, time + 0.009);
+    metalGain.gain.exponentialRampToValueAtTime(0.0008, time + decay * 0.9);
+
+    metalFilter.connect(metalGain);
+    metalGain.connect(comp);
+
+    for (const freq of metalRatios) {
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(freq * 1.65 * jitter, time);
+      osc.connect(metalFilter);
+      osc.start(time);
+      osc.stop(time + decay + 0.012);
+    }
+
+    // 3. Brief upper-mid cymbal-edge slap (4.8 kHz noise tick — zero pitch-dropping synth tones)
+    const slap = ctx.createBufferSource();
+    slap.buffer = this.noiseBuffer;
+    const slapBp = ctx.createBiquadFilter();
+    slapBp.type = 'bandpass';
+    slapBp.frequency.setValueAtTime(4800 * jitter, time);
+    slapBp.Q.setValueAtTime(1.8, time);
+    const slapGain = ctx.createGain();
+    slapGain.gain.setValueAtTime(0.001, time);
+    slapGain.gain.linearRampToValueAtTime(0.32 * vel, time + 0.009);
+    slapGain.gain.exponentialRampToValueAtTime(0.001, time + 0.032);
+
+    slap.connect(slapBp);
+    slapBp.connect(slapGain);
+    slapGain.connect(comp);
+    slap.start(time);
+    slap.stop(time + 0.04);
   }
 
   private _playChina(time: number, vel: number, level: number): void {
@@ -696,49 +735,71 @@ export class BeatAudioEngine {
     }
   }
 
-  private _playRimshot(time: number, vel: number, _level: number, jitter: number): void {
+  private _playRimshot(time: number, vel: number, level: number, jitter: number): void {
     const ctx = this.ctx!;
     const comp = this.compressor!;
-    const ring = ctx.createOscillator();
-    const ringFilter = ctx.createBiquadFilter();
-    const ringGain = ctx.createGain();
+    const snapDecay = 0.175 + Math.min(level, 5) * 0.012;
 
-    ring.type = 'triangle';
-    ring.frequency.setValueAtTime(510 * jitter, time);
-    ring.frequency.exponentialRampToValueAtTime(345 * jitter, time + 0.038);
+    // 1. Loud, cutting Snare wire rattle (brighter & harder than a regular snare!)
+    const wires = ctx.createBufferSource();
+    wires.buffer = this.noiseBuffer;
 
-    ringFilter.type = 'bandpass';
-    ringFilter.frequency.setValueAtTime(1600, time);
-    ringFilter.Q.setValueAtTime(3.2, time);
+    const wireHp = ctx.createBiquadFilter();
+    wireHp.type = 'highpass';
+    wireHp.frequency.setValueAtTime(1050, time);
 
-    ringGain.gain.setValueAtTime(0.65 * vel, time);
-    ringGain.gain.exponentialRampToValueAtTime(0.001, time + 0.052);
+    const wirePeak = ctx.createBiquadFilter();
+    wirePeak.type = 'peaking';
+    wirePeak.frequency.setValueAtTime(3400 * jitter, time);
+    wirePeak.Q.setValueAtTime(1.1, time);
+    wirePeak.gain.setValueAtTime(6.0, time);
 
-    ring.connect(ringFilter);
-    ringFilter.connect(ringGain);
-    ringGain.connect(comp);
+    const wireGain = ctx.createGain();
+    wireGain.gain.setValueAtTime(0.001, time);
+    wireGain.gain.linearRampToValueAtTime(0.76 * vel, time + 0.002);
+    wireGain.gain.exponentialRampToValueAtTime(0.001, time + snapDecay);
 
-    ring.start(time);
-    ring.stop(time + 0.06);
+    wires.connect(wireHp);
+    wireHp.connect(wirePeak);
+    wirePeak.connect(wireGain);
+    wireGain.connect(comp);
+    wires.start(time);
+    wires.stop(time + snapDecay + 0.02);
 
-    const crack = ctx.createBufferSource();
-    crack.buffer = this.noiseBuffer;
+    // 2. Full Snare drumhead body punch (slightly tighter/higher tension than normal snare)
+    const body = ctx.createOscillator();
+    const bodyGain = ctx.createGain();
+    body.type = 'triangle';
+    body.frequency.setValueAtTime(252 * jitter, time);
+    body.frequency.exponentialRampToValueAtTime(142 * jitter, time + 0.055);
+    bodyGain.gain.setValueAtTime(0.58 * vel, time);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, time + 0.095);
 
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(3200 * jitter, time);
-    bp.Q.setValueAtTime(1.5, time);
+    body.connect(bodyGain);
+    bodyGain.connect(comp);
+    body.start(time);
+    body.stop(time + 0.11);
 
-    const crackGain = ctx.createGain();
-    crackGain.gain.setValueAtTime(0.56 * vel, time);
-    crackGain.gain.exponentialRampToValueAtTime(0.001, time + 0.04);
-
-    crack.connect(bp);
-    bp.connect(crackGain);
-    crackGain.connect(comp);
-
-    crack.start(time);
-    crack.stop(time + 0.048);
+    // 3. Signature steel-hoop rim CRACK / overtone ring (the unmistakable snare rimshot bite!)
+    const hoopPartials: ReadonlyArray<{ freq: number; endFreq: number; gain: number; dur: number }> = [
+      { freq: 920 * jitter, endFreq: 740 * jitter, gain: 0.28 * vel, dur: 0.055 },
+      { freq: 1840 * jitter, endFreq: 1620 * jitter, gain: 0.22 * vel, dur: 0.068 },
+      { freq: 3120 * jitter, endFreq: 2980 * jitter, gain: 0.12 * vel, dur: 0.045 }
+    ];
+    for (const p of hoopPartials) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(p.freq, time);
+      osc.frequency.exponentialRampToValueAtTime(p.endFreq, time + p.dur);
+      g.gain.setValueAtTime(0.001, time);
+      g.gain.linearRampToValueAtTime(p.gain, time + 0.0015);
+      g.gain.exponentialRampToValueAtTime(0.001, time + p.dur);
+      osc.connect(g);
+      g.connect(comp);
+      osc.start(time);
+      osc.stop(time + p.dur + 0.015);
+    }
   }
 
   private _playRide(time: number, vel: number, level: number, jitter: number): void {
@@ -941,36 +1002,67 @@ export class BeatAudioEngine {
   ): void {
     const ctx = this.ctx!;
     const comp = this.compressor!;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
     const base = baseFreq * jitter;
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(base * 1.42, time);
-    osc.frequency.exponentialRampToValueAtTime(base * 0.62, time + decayTime * 0.72);
 
-    gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(0.64 * vel, time + 0.004);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + decayTime);
+    // 1. Resonant drum shell fundamental — fast initial skin-stretch drop (~34ms), then warm steady ring!
+    const body = ctx.createOscillator();
+    const bodyGain = ctx.createGain();
+    body.type = 'sine';
+    body.frequency.setValueAtTime(base * 1.42, time);
+    body.frequency.exponentialRampToValueAtTime(base * 1.0, time + 0.034);
+    body.frequency.exponentialRampToValueAtTime(base * 0.91, time + decayTime);
 
-    osc.connect(gain);
-    gain.connect(comp);
+    bodyGain.gain.setValueAtTime(0.001, time);
+    bodyGain.gain.linearRampToValueAtTime(0.74 * vel, time + 0.003);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, time + decayTime);
 
-    const stick = ctx.createOscillator();
-    const stickGain = ctx.createGain();
-    stick.type = 'triangle';
-    stick.frequency.setValueAtTime(base * 3.1, time);
-    stick.frequency.exponentialRampToValueAtTime(base * 1.1, time + 0.018);
-    stickGain.gain.setValueAtTime(0.22 * vel, time);
-    stickGain.gain.exponentialRampToValueAtTime(0.001, time + 0.022);
+    body.connect(bodyGain);
+    bodyGain.connect(comp);
 
-    stick.connect(stickGain);
-    stickGain.connect(comp);
+    // 2. Acoustic circular drumhead overtone ((1,1) Bessel mode ≈ 1.58× fundamental) for real shell depth
+    const overtone = ctx.createOscillator();
+    const overtoneLp = ctx.createBiquadFilter();
+    const overtoneGain = ctx.createGain();
+    overtone.type = 'triangle';
+    overtone.frequency.setValueAtTime(base * 2.15, time);
+    overtone.frequency.exponentialRampToValueAtTime(base * 1.58, time + 0.03);
+    overtone.frequency.exponentialRampToValueAtTime(base * 1.48, time + decayTime * 0.55);
 
-    osc.start(time);
-    osc.stop(time + decayTime + 0.02);
-    stick.start(time);
-    stick.stop(time + 0.03);
+    overtoneLp.type = 'lowpass';
+    overtoneLp.frequency.setValueAtTime(base * 4.5, time);
+
+    overtoneGain.gain.setValueAtTime(0.001, time);
+    overtoneGain.gain.linearRampToValueAtTime(0.24 * vel, time + 0.003);
+    overtoneGain.gain.exponentialRampToValueAtTime(0.001, time + decayTime * 0.52);
+
+    overtone.connect(overtoneLp);
+    overtoneLp.connect(overtoneGain);
+    overtoneGain.connect(comp);
+
+    // 3. Natural wooden stick-on-drumhead skin slap (filtered noise burst — no arcade laser chirp!)
+    const slap = ctx.createBufferSource();
+    slap.buffer = this.noiseBuffer;
+
+    const slapBp = ctx.createBiquadFilter();
+    slapBp.type = 'bandpass';
+    slapBp.frequency.setValueAtTime(Math.min(2600, Math.max(900, base * 10.5)), time);
+    slapBp.Q.setValueAtTime(1.1, time);
+
+    const slapGain = ctx.createGain();
+    slapGain.gain.setValueAtTime(0.001, time);
+    slapGain.gain.linearRampToValueAtTime(0.38 * vel, time + 0.002);
+    slapGain.gain.exponentialRampToValueAtTime(0.001, time + 0.026);
+
+    slap.connect(slapBp);
+    slapBp.connect(slapGain);
+    slapGain.connect(comp);
+
+    body.start(time);
+    body.stop(time + decayTime + 0.02);
+    overtone.start(time);
+    overtone.stop(time + decayTime * 0.56 + 0.02);
+    slap.start(time);
+    slap.stop(time + 0.034);
   }
 
   playBonusWin(): void {

@@ -23,7 +23,7 @@ export function mountDemoShell(root: HTMLElement): void {
       <div id="layout">
         <header>
           <div class="hdr-left">
-            <h1>WEAPON &amp; PHRASE FLAIR DEMO</h1>
+            <h1>DRUMSHOT • WEAPON DEMO</h1>
             <span>Click any weapon to solo-test its behavior, or run the 4-Bar Phrase Demo!</span>
           </div>
           <div class="hdr-controls">

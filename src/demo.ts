@@ -40,44 +40,43 @@ const DEMO_WEAPONS: readonly DemoWeaponSpec[] = [
     soloSteps: [1, 5]
   },
   {
-    id: 'hihat',
-    name: 'Hi-Hat (Full Ring Cycle)',
-    tag: 'SHORT RING · 0 PUSHBACK',
-    color: '#7efce0',
-    desc: 'All constrained to the inner ring (0 pushback): Open (○) emanates 360° diffuse shrapnel outward; Clamp (✕) pops shrapnel inward into a glowing ring line + quick root; Closed (·) holds the concentrated bracketing ring + short spray.',
-    soloSteps: [0, 1, 2, 3, 4, 5, 6, 7],
-    openSteps: [3, 7],
-    pedalSteps: [0, 4]
-  },
-  {
     id: 'hihat_open',
     audioType: 'hihat',
     audioVariant: 'open',
-    name: 'Open Hi-Hat (○ — Diffuse)',
-    tag: '360° SHORT SHRAPNEL',
+    name: 'Open Hi-Hat (○ — 0 → 2d)',
+    tag: 'DIFFUSE 0 → 2d',
     color: '#a8ffee',
-    desc: 'Diffuse state: 360° short-range shrapnel emanating outward from the hero and stopping right at the inner Hi-Hat ring. Light diffuse damage, 0 pushback.',
+    desc: 'Diffuse 360° shrapnel moving outward from center (0) to outer ring 2d. Light diffuse damage, 0 freeze, 0 pushback.',
     soloSteps: [1, 3, 5, 7]
-  },
-  {
-    id: 'hihat_pedal',
-    audioType: 'hihat',
-    audioVariant: 'pedal',
-    name: 'Hi-Hat Clamp (✕ — Inward Snap)',
-    tag: 'INWARD LINE + FREEZE',
-    color: '#d6fff8',
-    desc: 'Transition state: shrapnel pops INWARD to collect into a crisp glowing line right at the inner ring, snapping enemies with a quick freeze/root (0 pushback).',
-    soloSteps: [2, 6]
   },
   {
     id: 'hihat_closed',
     audioType: 'hihat',
     audioVariant: 'closed',
-    name: 'Closed Hi-Hat (· — Concentrated)',
-    tag: 'BRACKETING RING + SPRAY',
+    name: 'Closed Hi-Hat (· — Ring at d)',
+    tag: 'RING AT d · NO FREEZE',
     color: '#7efce0',
-    desc: 'Concentrated state: crisp twin silver-mint bracketing arcs locked right at the inner ring + short-range forward shrapnel constrained inside the ring (0 pushback).',
+    desc: 'Crisp glowing damage ring right at inner diameter d (half of 2d). Pure ring damage — no freezing, no bracketing, no pushback.',
     soloSteps: [0, 1, 2, 3, 4, 5, 6, 7]
+  },
+  {
+    id: 'hihat_pedal',
+    audioType: 'hihat',
+    audioVariant: 'pedal',
+    name: 'Hi-Hat Pedal (✕ — d → 2d)',
+    tag: 'DIFFUSE d → 2d',
+    color: '#d6fff8',
+    desc: 'Foot-pedal "CHICK!" sprays 360° diffuse shrapnel outward across the outer band from inner ring d to outer ring 2d (0 freeze, 0 pushback).',
+    soloSteps: [2, 6]
+  },
+  {
+    id: 'hihat',
+    name: 'Hi-Hat (Open → Close Clamp)',
+    tag: 'CONTRACTS 2d → d',
+    color: '#7efce0',
+    desc: 'Plays Open (○ on 2-&/4-&: diffuse 0→2d) followed by Closed (· on 1,2,3,4: ring at d). Closing a ringing Open hat contracts its 2d diffusion sharply onto ring d!',
+    soloSteps: [0, 2, 3, 4, 6, 7],
+    openSteps: [3, 7]
   },
   {
     id: 'ride',
@@ -157,6 +156,7 @@ interface DemoEnemy {
   hp: number;
   maxHp: number;
   baseSpeed: number;
+  targetOrbit: number;
   chillTimer: number;
   chillStacks: number;
   freezeTimer: number;
@@ -426,7 +426,7 @@ export class WeaponDemoLab {
         this._fireDemoWeapon('snare', 'ghost');
       } else {
         const variant: DrumVariant =
-          this.selectedWeapon === 'hihat' ? (this.suspendedShards.length > 0 ? 'pedal' : 'open') : null;
+          this.selectedWeapon === 'hihat' ? (this.suspendedShards.length > 0 ? 'closed' : 'open') : null;
         this.audio.previewHit(this.selectedWeapon as InstrumentAudioType, 1.0, variant);
         this._fireDemoWeapon(this.selectedWeapon as InstrumentAudioType, variant);
       }
@@ -511,8 +511,9 @@ export class WeaponDemoLab {
   private _spawnTargetWave(): void {
     const count = 14;
     for (let i = 0; i < count; i++) {
-      const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
-      const dist = 125 + Math.random() * 145;
+      const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+      const targetOrbit = i % 3 === 0 ? 78 : 138;
+      const dist = targetOrbit + (Math.random() - 0.5) * 24;
       this.enemies.push({
         x: Math.cos(ang) * dist,
         y: Math.sin(ang) * dist,
@@ -522,6 +523,7 @@ export class WeaponDemoLab {
         hp: 240,
         maxHp: 240,
         baseSpeed: 32,
+        targetOrbit,
         chillTimer: 0,
         chillStacks: 0,
         freezeTimer: 0,
@@ -698,82 +700,56 @@ export class WeaponDemoLab {
     });
   }
 
-  private _triggerClamp(isPedal: boolean): void {
-    const hadOpen = this.suspendedShards.length > 0;
-    const ringR = 132;
-    const snapCount = isPedal ? 16 : 10;
+  private _triggerOpenCloseClamp(): void {
+    const innerR = 78;
+    const outerR = 156;
 
-    if (hadOpen) {
-      for (const sh of this.suspendedShards) {
-        const startR = Math.max(ringR + 22, sh.r + 28);
-        this.clampShards.push({
-          ang: sh.ang,
-          startR,
-          targetR: ringR,
-          r: startR,
-          life: 0.18,
-          maxLife: 0.18
-        });
-        this.chokeTrails.push({
-          x1: Math.cos(sh.ang) * startR,
-          y1: Math.sin(sh.ang) * startR,
-          x2: Math.cos(sh.ang) * ringR,
-          y2: Math.sin(sh.ang) * ringR,
-          life: 0.2,
-          maxLife: 0.2
-        });
-      }
-      this.suspendedShards = [];
-    } else {
-      for (let i = 0; i < snapCount; i++) {
-        const ang = this.aimAngle + (i / snapCount) * Math.PI * 2;
-        const startR = ringR * (1.28 + (i % 2) * 0.12);
-        this.clampShards.push({
-          ang,
-          startR,
-          targetR: ringR,
-          r: startR,
-          life: 0.17,
-          maxLife: 0.17
-        });
-        this.chokeTrails.push({
-          x1: Math.cos(ang) * startR,
-          y1: Math.sin(ang) * startR,
-          x2: Math.cos(ang) * ringR,
-          y2: Math.sin(ang) * ringR,
-          life: 0.18,
-          maxLife: 0.18
-        });
-      }
+    for (const sh of this.suspendedShards) {
+      const startR = Math.max(innerR + 18, Math.min(outerR, sh.r));
+      this.clampShards.push({
+        ang: sh.ang,
+        startR,
+        targetR: innerR,
+        r: startR,
+        life: 0.19,
+        maxLife: 0.19
+      });
+      this.chokeTrails.push({
+        x1: Math.cos(sh.ang) * startR,
+        y1: Math.sin(sh.ang) * startR,
+        x2: Math.cos(sh.ang) * innerR,
+        y2: Math.sin(sh.ang) * innerR,
+        life: 0.21,
+        maxLife: 0.21
+      });
     }
+    this.suspendedShards = [];
 
     this.clampJaws.push({
       mode: 'ring_line',
-      radius: ringR + 10,
-      startRadius: ringR + 10,
-      targetRadius: ringR,
+      radius: innerR + 12,
+      startRadius: innerR + 12,
+      targetRadius: innerR,
       angle: this.aimAngle,
       life: 0.24,
       maxLife: 0.24,
-      strong: isPedal || hadOpen
+      strong: true
     });
 
-    this.screenShake = Math.max(this.screenShake, isPedal ? 2.6 : 1.4);
+    this.screenShake = Math.max(this.screenShake, 2.0);
     for (const e of this.enemies) {
-      if (Math.hypot(e.x, e.y) <= ringR + e.radius) {
-        this._hitEnemy(e, hadOpen ? 30 : 22, '#d6fff8');
-        e.rootTimer = Math.max(e.rootTimer, isPedal ? (hadOpen ? 0.65 : 0.5) : 0.24);
-        e.kbX *= 0.1;
-        e.kbY *= 0.1;
+      const dist = Math.hypot(e.x, e.y);
+      if (dist >= innerR - e.radius - 12 && dist <= outerR + e.radius) {
+        this._hitEnemy(e, 20, '#d6fff8');
       }
     }
     this.floatingTexts.push({
       x: 0,
       y: -66,
-      text: isPedal && hadOpen ? 'CHK! SNAP LOCK' : isPedal ? 'SNAP!' : 'CHK!',
+      text: 'CHK!',
       color: '#d6fff8',
-      life: 0.42,
-      maxLife: 0.42
+      life: 0.36,
+      maxLife: 0.36
     });
   }
 
@@ -856,12 +832,13 @@ export class WeaponDemoLab {
     }
 
     if (type === 'hihat') {
-      const ringR = 132;
-      const spd = 490;
-      const maxLife = Math.max(0.18, (ringR - 14) / spd);
+      const innerR = 78;
+      const outerR = 156;
+      const spd = 480;
 
       if (variant === 'open') {
-        // 360° short-range diffuse shrapnel emanating outward to ringR (0 pushback)
+        // Diffuse 360° shrapnel moving 0 → 2d (0 freeze, 0 pushback)
+        const maxLife = Math.max(0.24, (outerR - 14) / spd);
         for (let i = 0; i < 12; i++) {
           const ang = this.aimAngle + (i / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.08;
           this.projectiles.push({
@@ -870,9 +847,9 @@ export class WeaponDemoLab {
             y: Math.sin(ang) * 16,
             vx: Math.cos(ang) * spd,
             vy: Math.sin(ang) * spd,
-            maxRange: ringR,
+            maxRange: outerR,
             radius: 3.8,
-            damage: 9,
+            damage: 11,
             pierce: 0,
             hitSet: new Set(),
             color: '#a8ffee',
@@ -880,58 +857,72 @@ export class WeaponDemoLab {
           });
         }
         this.suspendedShards = [];
-        for (let i = 0; i < 10; i++) {
-          const ang = this.aimAngle + (i / 10) * Math.PI * 2 + 0.14;
+        for (let i = 0; i < 12; i++) {
+          const ang = this.aimAngle + (i / 12) * Math.PI * 2 + 0.14;
+          const targetR = Math.min(outerR, innerR + (0.35 + (i % 3) * 0.3) * innerR);
           this.suspendedShards.push({
             ang,
-            r: 22,
-            targetR: ringR * (0.64 + (i % 3) * 0.16),
-            x: Math.cos(ang) * 22,
-            y: Math.sin(ang) * 22,
+            r: innerR * 0.5,
+            targetR,
+            x: Math.cos(ang) * (innerR * 0.5),
+            y: Math.sin(ang) * (innerR * 0.5),
             spin: ang,
-            life: 0.58
+            life: 0.68
           });
         }
       } else if (variant === 'pedal') {
-        this._triggerClamp(true);
-      } else {
-        // Closed: concentrated bracketing ring at ringR + short-range forward shrapnel inside ring (0 pushback)
+        // Pedal (✕): diffuse 360° shrapnel moving d → 2d (0 freeze, 0 pushback)
+        const bandLife = Math.max(0.16, (outerR - innerR + 10) / spd);
         this.clampJaws.push({
-          mode: 'bracket',
-          radius: ringR + 7,
-          startRadius: ringR + 7,
-          targetRadius: ringR,
+          mode: 'ring_line',
+          radius: innerR,
+          startRadius: innerR,
+          targetRadius: innerR + 5,
           angle: this.aimAngle,
-          life: 0.2,
-          maxLife: 0.2,
+          life: 0.16,
+          maxLife: 0.16,
+          strong: false
+        });
+        for (let i = 0; i < 12; i++) {
+          const ang = this.aimAngle + (i / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.08;
+          this.projectiles.push({
+            kind: 'hat_shard',
+            x: Math.cos(ang) * innerR,
+            y: Math.sin(ang) * innerR,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            maxRange: outerR,
+            radius: 4.0,
+            damage: 12,
+            pierce: 0,
+            hitSet: new Set(),
+            color: '#d6fff8',
+            life: bandLife
+          });
+        }
+        if (this.suspendedShards.length > 0) {
+          this._triggerOpenCloseClamp();
+        }
+      } else {
+        // Closed (·): crisp glowing damage ring right at inner diameter d (0 freeze, 0 pushback)
+        this.clampJaws.push({
+          mode: 'ring_line',
+          radius: innerR + 4,
+          startRadius: innerR + 4,
+          targetRadius: innerR,
+          angle: this.aimAngle,
+          life: 0.22,
+          maxLife: 0.22,
           strong: false
         });
         for (const e of this.enemies) {
           const dist = Math.hypot(e.x, e.y);
-          if (Math.abs(dist - ringR) <= 22 + e.radius) {
-            this._hitEnemy(e, 8, '#a8ffee');
+          if (Math.abs(dist - innerR) <= 22 + e.radius) {
+            this._hitEnemy(e, 22, '#a8ffee');
           }
         }
-        for (let i = 0; i < 4; i++) {
-          const spread = (i - 1.5) * 0.16 + (Math.random() - 0.5) * 0.05;
-          const a = this.aimAngle + spread;
-          this.projectiles.push({
-            kind: 'hat_shard',
-            x: Math.cos(a) * 16,
-            y: Math.sin(a) * 16,
-            vx: Math.cos(a) * spd,
-            vy: Math.sin(a) * spd,
-            maxRange: ringR,
-            radius: 3.6,
-            damage: 9,
-            pierce: 0,
-            hitSet: new Set(),
-            color: '#7efce0',
-            life: maxLife
-          });
-        }
         if (this.suspendedShards.length > 0) {
-          this._triggerClamp(false);
+          this._triggerOpenCloseClamp();
         }
       }
       return;
@@ -1182,7 +1173,7 @@ export class WeaponDemoLab {
 
       const speedMult = e.freezeTimer > 0 || e.rootTimer > 0 ? 0.0 : e.chillTimer > 0 ? 0.42 : 1.0;
       const dist = Math.hypot(e.x, e.y) || 1;
-      const targetDist = 142;
+      const targetDist = e.targetOrbit;
       const radialPull = (dist - targetDist) * 0.45;
       const orbitSpd = e.baseSpeed * speedMult;
       const nx = e.x / dist;
@@ -1717,7 +1708,7 @@ export class WeaponDemoLab {
       ctx.restore();
     }
 
-    // 5. Unified Short-Range Hi-Hat Ring: Guide · Diffuse Shimmer · Inward Clamp Shards · Bracketing Ring
+    // 5. Concentric Hi-Hat Rings (d & 2d): Guide Rings · Open Shimmer · Contraction Shards · Ring at d
     const isHiHatSelected =
       this.mode === 'phrase' ||
       this.selectedWeapon === 'hihat' ||
@@ -1726,13 +1717,25 @@ export class WeaponDemoLab {
       this.selectedWeapon === 'hihat_closed';
     if (isHiHatSelected) {
       ctx.save();
-      ctx.beginPath();
-      ctx.arc(0, 0, 132, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(126, 252, 224, 0.24)';
       ctx.setLineDash([4, 8]);
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(126, 252, 224, 0.34)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 78, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(126, 252, 224, 0.22)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 156, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      ctx.font = '800 10px "Inter", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(126, 252, 224, 0.65)';
+      ctx.fillText('d', 0, -83);
+      ctx.fillStyle = 'rgba(126, 252, 224, 0.48)';
+      ctx.fillText('2d', 0, -161);
       ctx.restore();
     }
 
@@ -1794,28 +1797,17 @@ export class WeaponDemoLab {
     for (const cj of this.clampJaws) {
       const t = Math.max(0, cj.life / cj.maxLife);
       ctx.save();
-      ctx.rotate(cj.angle);
-      ctx.strokeStyle = '#d6fff8';
+      ctx.strokeStyle = '#7efce0';
       ctx.shadowColor = '#7efce0';
-      ctx.shadowBlur = cj.mode === 'ring_line' ? 20 : 14;
+      ctx.shadowBlur = cj.strong ? 22 : 14;
       ctx.globalAlpha = t;
-      if (cj.mode === 'ring_line') {
-        ctx.lineWidth = (cj.strong ? 5.2 : 3.5) * t + 1.4;
-        ctx.beginPath();
-        ctx.arc(0, 0, cj.radius, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.6 * t;
-        ctx.stroke();
-      } else {
-        ctx.lineWidth = 4.2 * t + 1.4;
-        ctx.beginPath();
-        ctx.arc(0, 0, cj.radius, -1.25, 1.25);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(0, 0, cj.radius, Math.PI - 1.25, Math.PI + 1.25);
-        ctx.stroke();
-      }
+      ctx.lineWidth = (cj.strong ? 5.6 : 3.8) * t + 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, cj.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = (cj.strong ? 2.2 : 1.4) * t;
+      ctx.stroke();
       ctx.restore();
     }
 

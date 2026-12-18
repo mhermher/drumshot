@@ -1,4 +1,4 @@
-// Beat Survivor — Strict TypeScript Game Engine + lit-html UI + 4/4 Web Audio Sequencer
+// DrumShot — Strict TypeScript Game Engine + lit-html UI + 4/4 Web Audio Sequencer
 
 import { BARS_PER_PHRASE, BeatAudioEngine, FEEL_PRESETS, STEPS_PER_BAR } from './audio';
 import { DISCOGRAPHY, evaluateGrooves, loadDiscoveredGrooves, saveDiscoveredGrooves } from './discography';
@@ -380,6 +380,8 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
   pendingChoices: UpgradeCard[] = [];
   activeBonusCategory: BonusCategoryId | null = null;
   freestyleCard: UpgradeCard | null = null;
+  bonusModalStepsTotal = BARS_PER_PHRASE * STEPS_PER_BAR;
+  bonusModalStepsLeft = 0;
 
   discoveredGrooves: Set<string>;
   careerStats: CareerStats;
@@ -1362,47 +1364,41 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
         return;
       }
 
-      const shots = 1 + (level - 1);
-      const dmg = def.baseDamage * (1 + (level - 1) * 0.22) * accentMult;
+      // Always fire a single crisp piercing bolt dead-center down your aim line; level boosts damage & bolt size
+      const dmg = def.baseDamage * (1 + (level - 1) * 0.42) * accentMult;
       const spd = def.projectileSpeed ?? 660;
-      const spread = 0.12;
-
-      for (let i = 0; i < shots; i++) {
-        const offset = (i - (shots - 1) / 2) * spread;
-        const angle = baseAngle + offset;
-        this.projectiles.push({
-          kind: 'snare',
-          x: p.x + Math.cos(angle) * 20,
-          y: p.y + Math.sin(angle) * 20,
-          vx: Math.cos(angle) * spd,
-          vy: Math.sin(angle) * spd,
-          radius: onBeat ? 6 : 5,
-          damage: dmg,
-          pierce: Infinity,
-          hitSet: new Set(),
-          color: def.color,
-          life: 1.5
-        });
-      }
+      this.projectiles.push({
+        kind: 'snare',
+        x: p.x + Math.cos(baseAngle) * 20,
+        y: p.y + Math.sin(baseAngle) * 20,
+        vx: Math.cos(baseAngle) * spd,
+        vy: Math.sin(baseAngle) * spd,
+        radius: (onBeat ? 6 : 5) + Math.min(4, (level - 1) * 1.1),
+        damage: dmg,
+        pierce: Infinity,
+        hitSet: new Set(),
+        color: def.color,
+        life: 1.5
+      });
       return;
     }
 
-    // 3. HI-HAT — Unified Short-Range Inner Ring (0 Pushback)
-    // Open (○): 360° diffuse shrapnel emanating outward to ring
-    // Clamp (✕): inward-popping shrapnel collecting into a glowing line at ring + quick freeze/root
-    // Closed (·): concentrated bracketing ring at ring + short-range directed shrapnel inside ring
+    // 3. HI-HAT — Concentric Rings d & 2d (0 Freezing, 0 Pushback)
+    // Open (○): diffuse 360° shrapnel moving 0 → 2d
+    // Closed (·): crisp damage ring at inner diameter d (contracts ringing Open shards 2d → d)
+    // Pedal (✕): diffuse 360° shrapnel moving d → 2d (also contracts ringing Open shards 2d → d)
     if (id === 'hihat') {
       const variant = trig.variant ?? 'closed';
       const angle = this._getAimAngle();
-      const ringR = this._getHiHatRingRadius(level);
+      const { innerR, outerR } = this._getHiHatRadii(level);
+      const spd = def.projectileSpeed ?? 480;
 
       if (variant === 'open') {
         const shardCount = (def.openShardCount ?? 12) + (level - 1) * 2;
         const shardDmg = def.baseDamage * (1 + (level - 1) * 0.22) * accentMult;
-        const spd = def.projectileSpeed ?? 490;
-        const maxLife = Math.max(0.18, (ringR - 14) / spd);
+        const maxLife = Math.max(0.24, (outerR - 14) / spd);
 
-        // Diffuse 360° short-range shrapnel emanating outward and stopping right at ringR
+        // Diffuse 360° shrapnel emanating outward from 0 to 2d
         for (let i = 0; i < shardCount; i++) {
           const ang = angle + (i / shardCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.08;
           this.projectiles.push({
@@ -1413,7 +1409,7 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
             vy: Math.sin(ang) * spd,
             originX: p.x,
             originY: p.y,
-            maxRange: ringR,
+            maxRange: outerR,
             radius: 3.8,
             damage: shardDmg,
             pierce: 0,
@@ -1423,78 +1419,91 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
           });
         }
 
-        // Leave brief diffuse shimmering motes inside the ring (ready to snap inward on Clamp)
+        // Leave diffuse open shimmer out toward 2d so closing contracts 2d → d
         this.suspendedShards = [];
-        const shimmerCount = 10;
+        const shimmerCount = 12;
         for (let i = 0; i < shimmerCount; i++) {
           const ang = angle + (i / shimmerCount) * Math.PI * 2 + 0.14;
-          const targetR = ringR * (0.64 + (i % 3) * 0.16);
+          const targetR = innerR + (0.35 + (i % 3) * 0.3) * innerR; // spreads cleanly through d..2d
           this.suspendedShards.push({
             ang,
-            r: 22,
-            targetR,
-            x: p.x + Math.cos(ang) * 22,
-            y: p.y + Math.sin(ang) * 22,
+            r: innerR * 0.5,
+            targetR: Math.min(outerR, targetR),
+            x: p.x + Math.cos(ang) * (innerR * 0.5),
+            y: p.y + Math.sin(ang) * (innerR * 0.5),
             spin: ang,
-            life: 0.58,
-            tickTimer: 0.22,
-            dmg: def.baseDamage * 0.38 * (1 + (level - 1) * 0.2)
+            life: 0.68,
+            tickTimer: 0.24,
+            dmg: def.baseDamage * 0.35 * (1 + (level - 1) * 0.2)
           });
         }
       } else if (variant === 'pedal') {
-        this._triggerHiHatClamp(level, accentMult, true);
-      } else {
-        // Closed Hi-Hat: concentrated twin bracketing ring right at ringR + short-range forward shrapnel (0 pushback)
+        // Pedal (✕): diffuse 360° shrapnel moving outward from d → 2d
+        const shardCount = (def.shardCount ?? 12) + (level - 1) * 2;
+        const shardDmg = def.baseDamage * 1.15 * (1 + (level - 1) * 0.22) * accentMult;
+        const bandLife = Math.max(0.16, (outerR - innerR + 10) / spd);
+
+        // Subtle launch pulse on inner ring d showing where the d → 2d band originates
         this.clampJaws.push({
-          mode: 'bracket',
-          radius: ringR + 7,
-          startRadius: ringR + 7,
-          targetRadius: ringR,
+          mode: 'ring_line',
+          radius: innerR,
+          startRadius: innerR,
+          targetRadius: innerR + 5,
           angle,
-          life: 0.2,
-          maxLife: 0.2,
+          life: 0.16,
+          maxLife: 0.16,
           strong: false
         });
 
-        // Light concentrated graze right along the bracketing ring perimeter
-        const ringDmg = def.baseDamage * 0.85 * (1 + (level - 1) * 0.22) * accentMult;
+        for (let i = 0; i < shardCount; i++) {
+          const ang = angle + (i / shardCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.08;
+          this.projectiles.push({
+            kind: 'hat_shard',
+            x: p.x + Math.cos(ang) * innerR,
+            y: p.y + Math.sin(ang) * innerR,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            originX: p.x,
+            originY: p.y,
+            maxRange: outerR,
+            radius: 4.0,
+            damage: shardDmg,
+            pierce: 0,
+            hitSet: new Set(),
+            color: '#d6fff8',
+            life: bandLife
+          });
+        }
+
+        // If an Open Hi-Hat was ringing, foot-pedal also contracts 2d → d
+        if (this.suspendedShards.length > 0) {
+          this._triggerHiHatOpenCloseClamp(level, accentMult);
+        }
+      } else {
+        // Closed (·): crisp glowing damage ring right at inner diameter d (NO freezing, NO pushback)
+        this.clampJaws.push({
+          mode: 'ring_line',
+          radius: innerR + 4,
+          startRadius: innerR + 4,
+          targetRadius: innerR,
+          angle,
+          life: 0.22,
+          maxLife: 0.22,
+          strong: false
+        });
+
+        const ringDmg = (def.clampDamage ?? 22) * (1 + (level - 1) * 0.24) * accentMult;
         for (const e of this.enemies) {
           if (e.dead) continue;
           const dist = Math.hypot(e.x - p.x, e.y - p.y);
-          if (Math.abs(dist - ringR) <= 22 + e.radius) {
+          if (Math.abs(dist - innerR) <= 22 + e.radius) {
             this._damageEnemy(e, ringDmg, '#a8ffee');
           }
         }
 
-        // Short-range forward shrapnel strictly constrained to ringR
-        const pellets = (def.shardCount ?? 4) + (level - 1);
-        const pelletDmg = def.baseDamage * (1 + (level - 1) * 0.22) * accentMult;
-        const spd = def.projectileSpeed ?? 490;
-        const maxLife = Math.max(0.18, (ringR - 14) / spd);
-        for (let i = 0; i < pellets; i++) {
-          const spread = (i - (pellets - 1) / 2) * 0.16 + (Math.random() - 0.5) * 0.05;
-          const a = angle + spread;
-          this.projectiles.push({
-            kind: 'hat_shard',
-            x: p.x + Math.cos(a) * 16,
-            y: p.y + Math.sin(a) * 16,
-            vx: Math.cos(a) * spd,
-            vy: Math.sin(a) * spd,
-            originX: p.x,
-            originY: p.y,
-            maxRange: ringR,
-            radius: 3.6,
-            damage: pelletDmg,
-            pierce: 0,
-            hitSet: new Set(),
-            color: def.color,
-            life: maxLife
-          });
-        }
-
-        // If Open shards were still ringing diffusely, choke them cleanly onto the ring line
+        // Open-to-Close Clamping: ringing Open diffusion up to 2d contracts sharply onto ring d!
         if (this.suspendedShards.length > 0) {
-          this._triggerHiHatClamp(level, accentMult, false);
+          this._triggerHiHatOpenCloseClamp(level, accentMult);
         }
       }
       return;
@@ -1713,108 +1722,73 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     }
   }
 
-  private _getHiHatRingRadius(level = this.tracks.hihat.level): number {
+  private _getHiHatRadii(level = this.tracks.hihat.level): { innerR: number; outerR: number } {
     const def = WEAPON_DEFS.hihat;
-    return (def.clampRadius ?? 132) * (1 + (level - 1) * 0.08);
+    const innerR = (def.clampRadius ?? 78) * (1 + (level - 1) * 0.08);
+    return { innerR, outerR: innerR * 2 };
   }
 
-  private _triggerHiHatClamp(level: number, accentMult: number, isPedal: boolean): void {
+  private _triggerHiHatOpenCloseClamp(level: number, accentMult: number): void {
     const p = this.player;
     const def = WEAPON_DEFS.hihat;
-    const hadOpenShards = this.suspendedShards.length > 0;
-    const ringR = this._getHiHatRingRadius(level);
+    const { innerR, outerR } = this._getHiHatRadii(level);
 
-    // Popping inward shrapnel collecting into a crisp glowing line right at ringR!
-    const snapCount = isPedal ? 16 : 10;
-    if (hadOpenShards) {
-      for (const sh of this.suspendedShards) {
-        const startR = Math.max(ringR + 22, sh.r + 28);
-        this.clampShards.push({
-          ang: sh.ang,
-          startR,
-          targetR: ringR,
-          r: startR,
-          life: 0.18,
-          maxLife: 0.18
-        });
-        this.chokeTrails.push({
-          x1: p.x + Math.cos(sh.ang) * startR,
-          y1: p.y + Math.sin(sh.ang) * startR,
-          x2: p.x + Math.cos(sh.ang) * ringR,
-          y2: p.y + Math.sin(sh.ang) * ringR,
-          life: 0.2,
-          maxLife: 0.2
-        });
-      }
-      this.suspendedShards = [];
-    } else {
-      const baseAng = this._getAimAngle();
-      for (let i = 0; i < snapCount; i++) {
-        const ang = baseAng + (i / snapCount) * Math.PI * 2;
-        const startR = ringR * (1.28 + (i % 2) * 0.12);
-        this.clampShards.push({
-          ang,
-          startR,
-          targetR: ringR,
-          r: startR,
-          life: 0.17,
-          maxLife: 0.17
-        });
-        this.chokeTrails.push({
-          x1: p.x + Math.cos(ang) * startR,
-          y1: p.y + Math.sin(ang) * startR,
-          x2: p.x + Math.cos(ang) * ringR,
-          y2: p.y + Math.sin(ang) * ringR,
-          life: 0.18,
-          maxLife: 0.18
-        });
-      }
+    // Contract all ringing Open Hi-Hat shards (out up to 2d) sharply inward onto ring d!
+    for (const sh of this.suspendedShards) {
+      const startR = Math.max(innerR + 18, Math.min(outerR, sh.r));
+      this.clampShards.push({
+        ang: sh.ang,
+        startR,
+        targetR: innerR,
+        r: startR,
+        life: 0.19,
+        maxLife: 0.19
+      });
+      this.chokeTrails.push({
+        x1: p.x + Math.cos(sh.ang) * startR,
+        y1: p.y + Math.sin(sh.ang) * startR,
+        x2: p.x + Math.cos(sh.ang) * innerR,
+        y2: p.y + Math.sin(sh.ang) * innerR,
+        life: 0.21,
+        maxLife: 0.21
+      });
     }
+    this.suspendedShards = [];
 
-    // Crisp glowing ring line where the inward shrapnel collects
+    // Bright reinforced ring flash at inner diameter d as the 2d diffusion collapses onto it
     this.clampJaws.push({
       mode: 'ring_line',
-      radius: ringR + 10,
-      startRadius: ringR + 10,
-      targetRadius: ringR,
+      radius: innerR + 12,
+      startRadius: innerR + 12,
+      targetRadius: innerR,
       angle: this._getAimAngle(),
       life: 0.24,
       maxLife: 0.24,
-      strong: isPedal || hadOpenShards
+      strong: true
     });
 
-    const baseClamp = def.clampDamage ?? 24;
-    const burstDmg =
-      (hadOpenShards ? baseClamp * (isPedal ? 1.25 : 0.9) : baseClamp * 0.85) *
-      (1 + (level - 1) * 0.24) *
-      accentMult;
-    const baseRoot = def.clampRootDuration ?? 0.5;
-    const rootDur = isPedal ? baseRoot * (hadOpenShards ? 1.3 : 1.0) : 0.24;
+    const clampDmg = (def.clampDamage ?? 22) * 0.9 * (1 + (level - 1) * 0.24) * accentMult;
+    this.screenShake = Math.max(this.screenShake, 2.0);
 
-    this.screenShake = Math.max(this.screenShake, isPedal ? 2.6 : 1.4);
-
-    // Light diffuse damage + quick snapping freeze/root — STRICTLY ZERO pushback!
+    // Contraction damage across the d..2d band — ZERO freezing/rooting, ZERO pushback!
     let hitAny = false;
     for (const e of this.enemies) {
       if (e.dead) continue;
       const dist = Math.hypot(e.x - p.x, e.y - p.y);
-      if (dist <= ringR + e.radius) {
+      if (dist >= innerR - e.radius - 12 && dist <= outerR + e.radius) {
         hitAny = true;
-        this._damageEnemy(e, burstDmg, '#d6fff8');
-        e.rootTimer = Math.max(e.rootTimer, rootDur);
-        e.kbX *= 0.1;
-        e.kbY *= 0.1;
+        this._damageEnemy(e, clampDmg, '#d6fff8');
       }
     }
 
-    if (hitAny || hadOpenShards) {
+    if (hitAny) {
       this.floatingTexts.push({
         x: p.x,
         y: p.y - 68,
-        text: isPedal && hadOpenShards ? 'CHK! SNAP LOCK' : isPedal ? 'SNAP!' : 'CHK!',
+        text: 'CHK!',
         color: '#d6fff8',
-        life: 0.4,
-        maxLife: 0.4
+        life: 0.36,
+        maxLife: 0.36
       });
     }
   }
@@ -2202,10 +2176,62 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
         this._onBeatStepTriggered(evt);
       }
       this._update(dt);
+    } else if (this.state === 'bonus') {
+      // Keep the music & visual beat pulse grooving smoothly through the bonus screen!
+      this.beatPulse = Math.max(0, this.beatPulse - dt * 3.8);
+      this.kickPulse = Math.max(0, this.kickPulse - dt * 4.5);
+      for (let i = 0; i < STEPS_PER_BAR; i++) {
+        this.stepFlash[i] = Math.max(0, this.stepFlash[i] - dt * 4.2);
+      }
+      const dueEvents = this.audio.consumeDueEvents();
+      for (const evt of dueEvents) {
+        this._onBeatStepDuringBonus(evt);
+        if (this.state !== 'bonus') break;
+      }
     }
 
     this._render();
     requestAnimationFrame((t) => this._frame(t));
+  }
+
+  private _onBeatStepDuringBonus(event: AudioStepEvent): void {
+    const { step, bar, time, stepDur, triggers, isSubBeat } = event;
+
+    if (!isSubBeat) {
+      this.activeStep = step;
+      this.activeBar = bar;
+      this.activeStepAudioTime = time;
+      this.activeStepDur = stepDur;
+      this.stepFlash[step] = 1.0;
+
+      if (isOnBeat(step)) {
+        this.beatPulse = step === 0 ? 1.0 : 0.62;
+      }
+      if (triggers.some((t) => t.type === 'kick')) {
+        this.kickPulse = 0.85;
+      }
+
+      if (this.viewBar === null && bar !== this.lastRenderedBar) {
+        this._renderSequencerUI();
+      } else {
+        this._highlightSequencerColumn(step, bar);
+      }
+
+      this.bonusModalStepsLeft = Math.max(0, this.bonusModalStepsLeft - 1);
+      this._updateBonusTimeoutUI();
+      if (this.bonusModalStepsLeft <= 0) {
+        this._autoFinishBonusModal();
+        return;
+      }
+    }
+
+    const displayBar = this.viewBar !== null ? this.viewBar : this.activeBar;
+    if (displayBar === bar && triggers.length > 0) {
+      for (const trig of triggers) {
+        if (trig.silent) continue;
+        this._flashRatchetBar(trig.type, step, trig.subIndex ?? 0);
+      }
+    }
   }
 
   private _update(dt: number): void {
@@ -2774,8 +2800,8 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
 
   private _triggerBonusModal(bonusCategory: BonusCategoryId | null = null): void {
     this.state = 'bonus';
-    this.audio.pause();
-    this.audio.playBonusWin();
+    // Keep the live groove rolling continuously — zero audio pause, zero pop-up SFX!
+    this.bonusModalStepsLeft = this.bonusModalStepsTotal;
 
     this.activeBonusCategory = bonusCategory;
     this.pendingChoices = generateUpgradeChoices({
@@ -2790,7 +2816,31 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     });
     this.freestyleCard = null;
     this._renderUpgradeOverlay();
+    this._updateBonusTimeoutUI();
     this.dom.overlayLevelup.classList.remove('hidden');
+  }
+
+  private _updateBonusTimeoutUI(): void {
+    const wrap = document.getElementById('bonus-timeout-wrap');
+    const textEl = document.getElementById('bonus-timeout-text');
+    const fillEl = document.getElementById('bonus-timeout-fill');
+    if (!wrap || !textEl || !fillEl) return;
+
+    const pct = Math.max(0, Math.min(100, (this.bonusModalStepsLeft / this.bonusModalStepsTotal) * 100));
+    const barsLeft = Math.max(1, Math.ceil(this.bonusModalStepsLeft / STEPS_PER_BAR));
+    fillEl.style.width = `${pct}%`;
+    textEl.textContent = barsLeft === 1 ? 'FINAL BAR!' : `${barsLeft} BARS LEFT`;
+    wrap.classList.toggle('urgent', this.bonusModalStepsLeft <= STEPS_PER_BAR);
+  }
+
+  private _autoFinishBonusModal(): void {
+    const directCards = this.pendingChoices.filter((c) => !c.requiresStepPick && Boolean(c.apply));
+    const pick =
+      directCards.length > 0 ? directCards[Math.floor(Math.random() * directCards.length)] : null;
+    if (pick?.apply) {
+      pick.apply(this);
+    }
+    this._finishBonusModal();
   }
 
   private _renderUpgradeOverlay(): void {
@@ -2806,6 +2856,7 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
         if (card.requiresStepPick) {
           this.freestyleCard = card;
           this._renderUpgradeOverlay();
+          this._updateBonusTimeoutUI();
         } else if (card.apply) {
           card.apply(this);
           this._finishBonusModal();
@@ -2818,6 +2869,7 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       onFreestyleBack: () => {
         this.freestyleCard = null;
         this._renderUpgradeOverlay();
+        this._updateBonusTimeoutUI();
       }
     });
   }
@@ -2829,8 +2881,6 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     this._renderSequencerUI();
     this._updateHud();
     this.state = 'playing';
-    this.audio.resume();
-    this.activeStepAudioTime = this.audio.ctx?.currentTime ?? 0;
   }
 
   private _getCurrentGrooveState(): GrooveState {
@@ -3319,15 +3369,20 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       ctx.restore();
     }
 
-    // 6. Unified Short-Range Hi-Hat Ring: Guide · Open Diffuse Shimmer · Inward Clamp Shards · Concentrated Bracketing Ring
+    // 6. Concentric Hi-Hat Rings (d & 2d): Guide Rings · Open Shimmer · Contraction Shards · Glowing Ring at d
     if (this.tracks.hihat.unlocked && !this.tracks.hihat.muted) {
-      const guideR = this._getHiHatRingRadius();
+      const { innerR, outerR } = this._getHiHatRadii();
       ctx.save();
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, guideR, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(126, 252, 224, 0.14)';
       ctx.setLineDash([4, 8]);
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = 'rgba(126, 252, 224, 0.18)';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, innerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(126, 252, 224, 0.11)';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, outerR, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.restore();
@@ -3391,35 +3446,22 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       ctx.restore();
     }
 
-    // Concentrated Closed Bracketing Ring & Pedal Clamp Glowing Ring Line
+    // Glowing Closed Ring at d (and reinforced Open→Close contraction ring at d)
     for (const cj of this.clampJaws) {
       const t = Math.max(0, cj.life / cj.maxLife);
       ctx.save();
       ctx.translate(p.x, p.y);
-      ctx.rotate(cj.angle);
-      ctx.strokeStyle = '#d6fff8';
+      ctx.strokeStyle = '#7efce0';
       ctx.shadowColor = '#7efce0';
-      ctx.shadowBlur = cj.mode === 'ring_line' ? 20 : 14;
+      ctx.shadowBlur = cj.strong ? 22 : 14;
       ctx.globalAlpha = t;
-      if (cj.mode === 'ring_line') {
-        // Full glowing ring line collected from inward shrapnel
-        ctx.lineWidth = (cj.strong ? 5.2 : 3.5) * t + 1.4;
-        ctx.beginPath();
-        ctx.arc(0, 0, cj.radius, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.6 * t;
-        ctx.stroke();
-      } else {
-        // Concentrated twin bracketing arcs right at the Hi-Hat ring
-        ctx.lineWidth = 4.2 * t + 1.4;
-        ctx.beginPath();
-        ctx.arc(0, 0, cj.radius, -1.25, 1.25);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(0, 0, cj.radius, Math.PI - 1.25, Math.PI + 1.25);
-        ctx.stroke();
-      }
+      ctx.lineWidth = (cj.strong ? 5.6 : 3.8) * t + 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, cj.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = (cj.strong ? 2.2 : 1.4) * t;
+      ctx.stroke();
       ctx.restore();
     }
 

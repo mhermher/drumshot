@@ -1,4 +1,4 @@
-// Shared strict TypeScript domain types for Beat Survivor
+// Shared strict TypeScript domain types for DrumShot
 
 export type WeaponId =
   | 'kick'
@@ -203,9 +203,6 @@ export interface UpgradeGameBridge {
   tracks: TrackMap;
   bpm: number;
   player: PlayerState;
-  audio: {
-    previewHit(type: InstrumentAudioType, vel?: number, variant?: DrumVariant): void;
-  };
   setBpm(newBpm: number): void;
   setSwingAmount(amount: number): void;
   applyBar4Fill(fillId: Bar4FillId): void;

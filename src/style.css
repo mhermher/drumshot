@@ -1404,6 +1404,49 @@ kbd {
   margin-bottom: 4px;
 }
 
+.bonus-timeout-wrap {
+  margin: 0 auto 14px;
+  max-width: 520px;
+}
+
+.bonus-timeout-hdr {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  margin-bottom: 5px;
+}
+
+.bonus-timeout-hdr strong {
+  color: var(--cyan);
+  font-weight: 800;
+}
+
+.bonus-timeout-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.bonus-timeout-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #00e5ff, #ffe047);
+  transition: width 0.14s linear;
+}
+
+.bonus-timeout-wrap.urgent .bonus-timeout-hdr strong {
+  color: #ff5c7c;
+}
+
+.bonus-timeout-wrap.urgent .bonus-timeout-fill {
+  background: linear-gradient(90deg, #ff3b7f, #ff9640);
+}
+
 .seq-cell.playhead {
   border-color: rgba(255, 255, 255, 0.72);
 }

@@ -221,7 +221,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       previewSteps: [2, 6],
       apply(game) {
         setPatternAllBars(game.tracks.snare, [null, null, '1', null, null, null, '1', null]);
-        game.audio.previewHit('snare', 1.0);
       }
     });
 
@@ -233,14 +232,13 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       color: WEAPON_DEFS.snare.color,
       badge: 'SNARE SHIFT • HALF-TIME',
       title: 'Half-Time Snare (Beat 3 • Lv.2)',
-      subtitle: 'Shifts Snare to Beat 3 with Heavy Double-Shot Power!',
+      subtitle: 'Shifts Snare to Beat 3 with Heavy Lv.2 Piercing Bolt Power!',
       description:
         'Opens the Hip-Hop, Boom-Bap & Heavy Breakdown path — shifts your Snare to Beat 3 & upgrades it to Level 2!',
       previewSteps: [4],
       apply(game) {
         setPatternAllBars(game.tracks.snare, [null, null, null, null, '1', null, null, null]);
         game.tracks.snare.level = Math.max(2, game.tracks.snare.level + 1);
-        game.audio.previewHit('snare', 1.05);
       }
     });
 
@@ -257,7 +255,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       previewSteps: [3, 6],
       apply(game) {
         setPatternAllBars(game.tracks.snare, [null, null, null, '1', null, null, '1', null]);
-        game.audio.previewHit('snare', 1.0);
       }
     });
   } else if (hasSnare && !isCellActive(s0[3]) && bonusesWon >= 2) {
@@ -274,7 +271,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       previewSteps: [3],
       apply(game) {
         addCells(game.tracks.snare, [[3, '1']]);
-        game.audio.previewHit('snare', 1.0);
       }
     });
   }
@@ -297,7 +293,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
           [0, '1'],
           [4, '1']
         ]);
-        game.audio.previewHit('kick', 1.0);
       }
     });
 
@@ -319,7 +314,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
           [4, '1'],
           [6, '1']
         ]);
-        game.audio.previewHit('kick', 1.0);
       }
     });
 
@@ -340,7 +334,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
           [3, '1'],
           [5, '1']
         ]);
-        game.audio.previewHit('kick', 1.0);
       }
     });
 
@@ -358,7 +351,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       apply(game) {
         setPatternAllBars(game.tracks.kick, [null, null, null, null, '1', null, null, null]);
         game.tracks.kick.level = Math.max(2, game.tracks.kick.level + 1);
-        game.audio.previewHit('kick', 1.05);
       }
     });
   } else if (kickCount === 2 && isCellActive(k0[0]) && isCellActive(k0[4])) {
@@ -375,7 +367,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       previewSteps: [5],
       apply(game) {
         addCells(game.tracks.kick, [[5, '1']]);
-        game.audio.previewHit('kick', 1.0);
       }
     });
 
@@ -392,7 +383,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       previewSteps: [3],
       apply(game) {
         addCells(game.tracks.kick, [[3, '1']]);
-        game.audio.previewHit('kick', 1.0);
       }
     });
   }
@@ -404,10 +394,10 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       priority: hasSnare ? 9 : 7,
       weapon: 'hihat',
       color: WEAPON_DEFS.hihat.color,
-      badge: 'TIMEKEEPER • INNER RING',
+      badge: 'TIMEKEEPER • INNER RING (d)',
       title: 'Closed Hi-Hat Ring (1, 2, 3, 4)',
-      subtitle: 'Short-Range Bracketing Ring + Tight Shrapnel Inside Your Inner Ring',
-      description: 'Concentrated short-range Hi-Hat ring & crisp shrapnel (0 pushback) — evolves into 360° Diffuse Open Hats & Snapping Clamps!',
+      subtitle: 'Crisp Glowing Damage Ring at Inner Diameter d (0 Pushback)',
+      description: 'Pulses a sharp damage ring right at inner diameter d — evolves into 0→2d Open Hats & d→2d Pedal bands!',
       previewSteps: [0, 2, 4, 6],
       apply(game) {
         addCells(game.tracks.hihat, [
@@ -416,7 +406,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
           [4, 'c'],
           [6, 'c']
         ]);
-        game.audio.previewHit('hihat', 0.95, 'closed');
       }
     });
 
@@ -426,10 +415,10 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       priority: hasSnare || kickCount >= 3 ? 8 : 6,
       weapon: 'hihat',
       color: WEAPON_DEFS.hihat.color,
-      badge: 'TIMEKEEPER • DIFFUSE 360°',
+      badge: 'TIMEKEEPER • DIFFUSE (0 → 2d)',
       title: 'Offbeat Open Hi-Hats ("&")',
-      subtitle: 'Short-Range 360° Diffuse Shrapnel Emanating Out to Your Inner Ring!',
-      description: 'Classic "un-TSSS-un-TSSS" bounce — sprays light 360° diffuse shrapnel out to your Hi-Hat ring (0 pushback)!',
+      subtitle: '360° Diffuse Shrapnel Emanating Out From Center to Outer Ring 2d!',
+      description: 'Classic "un-TSSS-un-TSSS" bounce — sprays light 360° diffuse shrapnel from 0 out to 2d (0 pushback)!',
       previewSteps: [1, 3, 5, 7],
       previewCells: { 1: 'o', 3: 'o', 5: 'o', 7: 'o' },
       apply(game) {
@@ -439,7 +428,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
           [5, 'o'],
           [7, 'o']
         ]);
-        game.audio.previewHit('hihat', 1.0, 'open');
       }
     });
   }
@@ -463,7 +451,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
           [4, '1'],
           [6, '1']
         ]);
-        game.audio.previewHit('ride', 1.0);
       }
     });
   }
@@ -485,8 +472,8 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
         color: WEAPON_DEFS.hihat.color,
         badge: 'EVOLVE HI-HAT • 8THS',
         title: 'Double-Time 8th Hi-Hats',
-        subtitle: 'Adds Closed Shrapnel Cones on All "&" Offbeats',
-        description: 'Doubles your Hi-Hat shrapnel cone rate into relentless 1 & 2 & 3 & 4 & drive!',
+        subtitle: 'Adds Closed Ring Pulses (d) on All "&" Offbeats',
+        description: 'Doubles your inner-ring Closed Hi-Hat pulse rate into relentless 1 & 2 & 3 & 4 & drive!',
         previewSteps: [1, 3, 5, 7],
         apply(game) {
           addCells(game.tracks.hihat, [
@@ -495,7 +482,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
             [5, 'c'],
             [7, 'c']
           ]);
-          game.audio.previewHit('hihat', 0.9, 'closed');
         }
       });
     }
@@ -509,8 +495,8 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
         color: WEAPON_DEFS.hihat.color,
         badge: 'RATCHET • 16TH HI-HAT ROLLS',
         title: '16th-Note Trap Hi-Hats (··)',
-        subtitle: 'Upgrades "1-&" & "3-&" to Rapid 16th-Note Doublets on the Grid!',
-        description: 'Splits your Hi-Hat cells into tight 16th-note metallic bursts — visibly doubled right on the grid!',
+        subtitle: 'Upgrades "1-&" & "3-&" to Rapid 16th-Note Inner-Ring Doublets!',
+        description: 'Splits your Closed Hi-Hat cells into tight 16th-note ring pulses at diameter d!',
         previewSteps: [1, 5],
         previewCells: { 1: 'c2', 5: 'c2' },
         apply(game) {
@@ -522,7 +508,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
               game.tracks.hihat.bars[b][5] = 'c2';
             }
           }
-          game.audio.previewHit('hihat', 0.9, 'closed');
         }
       });
     }
@@ -534,10 +519,10 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
         priority: 9,
         weapon: 'hihat',
         color: WEAPON_DEFS.hihat.color,
-        badge: 'HI-HAT PEDAL • CLAMP',
-        title: 'Pedal Clamp Chicks (Beats 1 & 3)',
-        subtitle: 'Upgrades Beats 1 & 3 to Pedal Clamps (✕) — Roots & Slams Open Shards!',
-        description: 'Snaps twin silver cymbal jaws inward to pin enemies in place & trigger mega Choke-Clamps!',
+        badge: 'HI-HAT PEDAL • OUTER BAND (d → 2d)',
+        title: 'Hi-Hat Pedal Chicks (Beats 1 & 3)',
+        subtitle: 'Upgrades Beats 1 & 3 to Pedal (✕) — Diffuse Band d → 2d & Clamps Open Hats!',
+        description: 'Sprays 360° diffuse shrapnel outward from inner ring d to outer ring 2d — and contracts ringing Open hats onto d!',
         previewSteps: [0, 4],
         previewCells: { 0: 'p', 4: 'p' },
         apply(game) {
@@ -545,7 +530,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
             [0, 'p'],
             [4, 'p']
           ]);
-          game.audio.previewHit('hihat', 1.0, 'pedal');
         }
       });
     }
@@ -557,18 +541,17 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
         priority: 8,
         weapon: 'hihat',
         color: WEAPON_DEFS.hihat.color,
-        badge: 'OPEN SHARD RING → CHOKE',
-        title: 'Open Hi-Hat Ring (4-&)',
-        subtitle: 'Opens 360° Suspended Shards on "4-&" → Snaps Shut on Beat 1!',
-        description: 'Expands spinning metallic shards on 4-& that violently snap inward on Beat 1!',
+        badge: 'OPEN (0 → 2d) → CLAMP (2d → d)',
+        title: 'Open Hi-Hat Burst (4-&)',
+        subtitle: 'Sprays 0 → 2d Diffuse Shrapnel on "4-&" → Contracts onto Ring d on Beat 1!',
+        description: 'Diffuses 360° shrapnel out to 2d on 4-&, then contracts sharply inward onto ring d when closed on Beat 1!',
         previewSteps: [7],
         previewCells: { 7: 'o' },
         apply(game) {
           addCells(game.tracks.hihat, [[7, 'o']]);
           if (!isCellActive(game.tracks.hihat.bars[0][0])) {
-            addCells(game.tracks.hihat, [[0, 'p']]);
+            addCells(game.tracks.hihat, [[0, 'c']]);
           }
-          game.audio.previewHit('hihat', 1.0, 'open');
         }
       });
     } else if (h0[3] !== 'o') {
@@ -578,18 +561,17 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
         priority: 7,
         weapon: 'hihat',
         color: WEAPON_DEFS.hihat.color,
-        badge: 'DOUBLE SHARD CHOKE',
-        title: 'Second Open Shard Ring (2-&)',
-        subtitle: 'Opens 360° Shards on "2-&" → Twin Inward Clamps Every Bar!',
-        description: 'Adds a second 360° suspended shard burst on 2-& slamming shut on Beat 3.',
+        badge: 'DOUBLE OPEN → CLAMP',
+        title: 'Second Open Hi-Hat Burst (2-&)',
+        subtitle: 'Sprays 0 → 2d Diffuse Shrapnel on "2-&" → Contracts to Ring d on Beat 3!',
+        description: 'Adds a second 0 → 2d diffuse open burst on 2-& that contracts cleanly onto inner ring d on Beat 3.',
         previewSteps: [3],
         previewCells: { 3: 'o' },
         apply(game) {
           addCells(game.tracks.hihat, [[3, 'o']]);
           if (!isCellActive(game.tracks.hihat.bars[0][4])) {
-            addCells(game.tracks.hihat, [[4, 'p']]);
+            addCells(game.tracks.hihat, [[4, 'c']]);
           }
-          game.audio.previewHit('hihat', 1.0, 'open');
         }
       });
     }
@@ -613,7 +595,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
             [3, '1'],
             [7, '1']
           ]);
-          game.audio.previewHit('ride', 0.9);
         }
       });
     }
@@ -637,7 +618,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
             [0, 'b'],
             [4, 'b']
           ]);
-          game.audio.previewHit('ride', 1.0, 'bell');
         }
       });
     }
@@ -661,7 +641,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
             [3, 'b'],
             [7, 'b']
           ]);
-          game.audio.previewHit('ride', 1.0, 'bell');
         }
       });
     }
@@ -683,7 +662,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       apply(game) {
         const targetStep = isCellActive(game.tracks.kick.bars[0][5]) ? 5 : 4;
         addCells(game.tracks.kick, [[targetStep, '2']]);
-        game.audio.previewHit('kick', 1.0);
       }
     });
   }
@@ -710,7 +688,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
             else if (cur === '1') game.tracks.snare.bars[b][s] = '1g';
           }
         }
-        game.audio.previewHit('snare', 0.55);
       }
     });
   }
@@ -766,7 +743,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       previewBarLabel: 'B1 & B3',
       apply(game) {
         addCells(game.tracks.china, [[4, '1']], [0, 2]);
-        game.audio.previewHit('china', 1.0);
       }
     });
   }
@@ -788,7 +764,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
           [3, '1'],
           [7, '1']
         ]);
-        game.audio.previewHit('splash', 1.0);
       }
     });
   }
@@ -810,7 +785,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
           [3, '1'],
           [7, '1']
         ]);
-        game.audio.previewHit('midtom', 1.0);
       }
     });
   }
@@ -830,7 +804,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       previewBarLabel: 'B1 & B3',
       apply(game) {
         addCells(game.tracks.crash, [[0, '1']], [0, 2]);
-        game.audio.previewHit('crash', 1.0);
       }
     });
   }
@@ -855,7 +828,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
           [1, 'r'],
           [5, 'r']
         ]);
-        game.audio.previewHit('rim', 1.0);
       }
     });
   }
@@ -874,7 +846,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       previewSteps: [5],
       apply(game) {
         addCells(game.tracks.hitom, [[5, '1']]);
-        game.audio.previewHit('hitom', 1.0);
       }
     });
   }
@@ -893,7 +864,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       previewSteps: [7],
       apply(game) {
         addCells(game.tracks.lotom, [[7, '1']]);
-        game.audio.previewHit('lotom', 1.0);
       }
     });
   }
@@ -915,7 +885,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       apply(game) {
         setTrackCell(game.tracks.snare, 1, 'r', [1]);
         setTrackCell(game.tracks.snare, 5, 'r2', [1]);
-        game.audio.previewHit('rim', 1.0);
       }
     });
   }
@@ -935,7 +904,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       previewBarLabel: 'BAR 3',
       apply(game) {
         setTrackCell(game.tracks.splash, 6, '1', [2]);
-        game.audio.previewHit('splash', 1.0);
       }
     });
   }
@@ -958,7 +926,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
         previewBarLabel: 'BAR 4',
         apply(game) {
           game.applyBar4Fill('snare');
-          game.audio.previewHit('snare', 1.0);
         }
       });
     }
@@ -979,7 +946,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
         previewBarLabel: 'BAR 4',
         apply(game) {
           game.applyBar4Fill('flam');
-          game.audio.previewHit('rim', 1.0);
         }
       });
     }
@@ -1010,7 +976,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
           previewBarLabel: 'BAR 4',
           apply(game) {
             game.applyBar4Fill('toms');
-            game.audio.previewHit(unlockedToms[0], 1.0);
           }
         });
       }
@@ -1033,7 +998,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
         previewBarLabel: 'BAR 4',
         apply(game) {
           game.applyBar4Fill('cymbal');
-          game.audio.previewHit('china', 1.0);
         }
       });
     }
@@ -1054,7 +1018,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
         previewBarLabel: 'BAR 4',
         apply(game) {
           game.applyBar4Fill('double');
-          game.audio.previewHit('kick', 1.0);
         }
       });
     }
@@ -1076,7 +1039,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
         previewBarLabel: 'BAR 4',
         apply(game) {
           game.applyBar4Fill('linear');
-          game.audio.previewHit(unlockedToms[0], 1.0);
         }
       });
     }
@@ -1086,10 +1048,10 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
   const enhancerCards: UpgradeCard[] = [];
 
   const bonusMap: Record<WeaponId, string> = {
-    kick: '+16% rear wave reach & +20% rear pushback force (0 DMG utility).',
-    snare: '+1 extra directed bolt, wider Ghost pulse, +1 Rimshot shrapnel pellet & +22% damage.',
-    hihat: '+1 shrapnel pellet, wider Open ring & +30% Pedal Clamp burst.',
-    ride: '+1 extra Frost crystal dart per fan & +24% damage.',
+    kick: '+12% rear wave reach & +12% rear cushion shove (0 DMG utility).',
+    snare: '+42% piercing bolt power & wider bolt, wider Ghost pulse & +1 Rimshot pellet.',
+    hihat: '+8% wider d & 2d rings, +2 diffuse shards & +24% ring/clamp damage.',
+    ride: '+1 extra Frost crystal dart per Bow/Bell volley & +24% damage.',
     crash: 'Wider golden melee cleave arc & +30% damage.',
     china: 'Wider traveling flame arc, hotter burn DPS & longer ignite duration.',
     splash: '+16% grenade blast radius & +28% AoE explosion damage.',
@@ -1113,7 +1075,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       description: bonusMap[id],
       apply(game) {
         game.tracks[id].level += 1;
-        game.audio.previewHit(id, 1.0);
       }
     });
   }
@@ -1208,31 +1169,22 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
           const cycle: CellValue[] = [null, 'c', 'c2', 'o', 'p'];
           const next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
           setTrackCell(t, stepIndex, next, ALL_BARS);
-          if (next === 'c' || next === 'c2') game.audio.previewHit(id, 0.9, 'closed');
-          else if (next === 'o') game.audio.previewHit(id, 1.0, 'open');
-          else if (next === 'p') game.audio.previewHit(id, 1.0, 'pedal');
         } else if (id === 'snare') {
           const cycle: CellValue[] = [null, '1', 'r', 'g', '2', '3'];
           const idx = cycle.indexOf(cur);
           const next = idx === -1 ? null : cycle[(idx + 1) % cycle.length];
           if (next === 'r') t.rimUnlocked = true;
           setTrackCell(t, stepIndex, next, ALL_BARS);
-          if (next === 'r') game.audio.previewHit('rim', 1.0);
-          else if (next === 'g') game.audio.previewHit('snare', 0.5);
-          else if (next) game.audio.previewHit('snare', 0.95);
         } else if (id === 'ride') {
           const cycle: CellValue[] = [null, '1', 'b', '2', '3'];
           const idx = cycle.indexOf(cur);
           const next = idx === -1 ? null : cycle[(idx + 1) % cycle.length];
           setTrackCell(t, stepIndex, next, ALL_BARS);
-          if (next === 'b') game.audio.previewHit('ride', 1.0, 'bell');
-          else if (next) game.audio.previewHit('ride', 0.95);
         } else {
           const cycle: CellValue[] = [null, '1', '2', '3'];
           const idx = cycle.indexOf(cur);
           const next = idx === -1 ? null : cycle[(idx + 1) % cycle.length];
           setTrackCell(t, stepIndex, next, ALL_BARS);
-          if (next) game.audio.previewHit(id, 0.95);
         }
       }
     });
