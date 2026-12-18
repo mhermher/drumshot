@@ -16,6 +16,7 @@ import {
   WEAPON_ORDER,
   hasSnareRimshot,
   isCellActive,
+  isRideBellCell,
   isRimCell,
   setTrackCell
 } from './weapons';
@@ -403,10 +404,10 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       priority: hasSnare ? 9 : 7,
       weapon: 'hihat',
       color: WEAPON_DEFS.hihat.color,
-      badge: 'TIMEKEEPER • SHRAPNEL CONE',
-      title: 'Closed Hi-Hat Cone (1, 2, 3, 4)',
-      subtitle: 'Unlocks Forward Shrapnel Cones on Quarter Beats',
-      description: 'Fires crisp metallic shard cones you can evolve with 16th Trap Rolls, 360° Open Rings, and Pedal Clamps!',
+      badge: 'TIMEKEEPER • INNER RING',
+      title: 'Closed Hi-Hat Ring (1, 2, 3, 4)',
+      subtitle: 'Short-Range Bracketing Ring + Tight Shrapnel Inside Your Inner Ring',
+      description: 'Concentrated short-range Hi-Hat ring & crisp shrapnel (0 pushback) — evolves into 360° Diffuse Open Hats & Snapping Clamps!',
       previewSteps: [0, 2, 4, 6],
       apply(game) {
         addCells(game.tracks.hihat, [
@@ -425,10 +426,10 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
       priority: hasSnare || kickCount >= 3 ? 8 : 6,
       weapon: 'hihat',
       color: WEAPON_DEFS.hihat.color,
-      badge: 'TIMEKEEPER • OPEN SHARD RING',
+      badge: 'TIMEKEEPER • DIFFUSE 360°',
       title: 'Offbeat Open Hi-Hats ("&")',
-      subtitle: 'Unlocks 360° Spinning Open Shards on 1-&, 2-&, 3-&, 4-&!',
-      description: 'Classic "un-TSSS-un-TSSS" House/Disco bounce — suspends spinning metallic shards around you!',
+      subtitle: 'Short-Range 360° Diffuse Shrapnel Emanating Out to Your Inner Ring!',
+      description: 'Classic "un-TSSS-un-TSSS" bounce — sprays light 360° diffuse shrapnel out to your Hi-Hat ring (0 pushback)!',
       previewSteps: [1, 3, 5, 7],
       previewCells: { 1: 'o', 3: 'o', 5: 'o', 7: 'o' },
       apply(game) {
@@ -594,26 +595,76 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
     }
   }
 
-  if (ride.unlocked && (!isCellActive(r0[3]) || !isCellActive(r0[7]))) {
-    evolutionCards.push({
-      id: 'evo_ride_spang',
-      group: 'ride',
-      priority: 9,
-      weapon: 'ride',
-      color: WEAPON_DEFS.ride.color,
-      badge: 'EVOLVE RIDE • JAZZ CADENCE',
-      title: 'Frost Ride Skip-Notes (2-& & 4-&)',
-      subtitle: 'Adds Icy Ride Fans on "2-&" & "4-&" → Faster Freezes!',
-      description: 'Completes the classic "ding, ding-a-ding" ride cadence and stacks Frost freezes even faster.',
-      previewSteps: [3, 7],
-      apply(game) {
-        addCells(game.tracks.ride, [
-          [3, '1'],
-          [7, '1']
-        ]);
-        game.audio.previewHit('ride', 0.9);
-      }
-    });
+  if (ride.unlocked) {
+    if (!isCellActive(r0[3]) || !isCellActive(r0[7])) {
+      evolutionCards.push({
+        id: 'evo_ride_spang',
+        group: 'ride',
+        priority: 9,
+        weapon: 'ride',
+        color: WEAPON_DEFS.ride.color,
+        badge: 'EVOLVE RIDE • JAZZ CADENCE',
+        title: 'Frost Ride Bow Skip-Notes (2-& & 4-&)',
+        subtitle: 'Adds Wide Icy Bow Fans on "2-&" & "4-&" → Faster Crowd Chills!',
+        description: 'Completes the classic "ding, ding-a-ding" ride bow cadence and spreads frost across waves.',
+        previewSteps: [3, 7],
+        apply(game) {
+          addCells(game.tracks.ride, [
+            [3, '1'],
+            [7, '1']
+          ]);
+          game.audio.previewHit('ride', 0.9);
+        }
+      });
+    }
+
+    if (!isRideBellCell(r0[0]) || !isRideBellCell(r0[4])) {
+      evolutionCards.push({
+        id: 'evo_ride_bell_downbeats',
+        group: 'ride',
+        priority: 9,
+        weapon: 'ride',
+        color: '#d8fbff',
+        badge: 'RIDE BELL • TIGHT FOCUS (▲)',
+        title: 'Ride Bell Downbeats (▲ on 1 & 3)',
+        subtitle: 'Turns Beats 1 & 3 into Cutting Bell Pings — Tight Crystal Focus!',
+        description:
+          'Bow stays wide on 2 & 4 while Bell (▲) fires tight, high-speed crystal lances on 1 & 3 to rapidly Freeze Brutes & Orbiters!',
+        previewSteps: [0, 4],
+        previewCells: { 0: 'b', 4: 'b' },
+        apply(game) {
+          addCells(game.tracks.ride, [
+            [0, 'b'],
+            [4, 'b']
+          ]);
+          game.audio.previewHit('ride', 1.0, 'bell');
+        }
+      });
+    }
+
+    if (!isRideBellCell(r0[3]) || !isRideBellCell(r0[7])) {
+      evolutionCards.push({
+        id: 'evo_ride_bell_latin',
+        group: 'ride',
+        priority: 8,
+        weapon: 'ride',
+        color: '#d8fbff',
+        badge: 'RIDE BELL • LATIN / FUNK (▲)',
+        title: 'Syncopated Ride Bell (▲ on 2-& & 4-&)',
+        subtitle: 'Adds Cutting Offbeat Bell Pings on "2-&" & "4-&"!',
+        description:
+          'Sharp Songo / Latin ride bell accents on the offbeats — tight concentrated frost darts between your wide Bow fans!',
+        previewSteps: [3, 7],
+        previewCells: { 3: 'b', 7: 'b' },
+        apply(game) {
+          addCells(game.tracks.ride, [
+            [3, 'b'],
+            [7, 'b']
+          ]);
+          game.audio.previewHit('ride', 1.0, 'bell');
+        }
+      });
+    }
   }
 
   if (hasKick && !hasDoubleKick && bonusesWon >= 2 && kickCount >= 2) {
@@ -1169,6 +1220,13 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
           if (next === 'r') game.audio.previewHit('rim', 1.0);
           else if (next === 'g') game.audio.previewHit('snare', 0.5);
           else if (next) game.audio.previewHit('snare', 0.95);
+        } else if (id === 'ride') {
+          const cycle: CellValue[] = [null, '1', 'b', '2', '3'];
+          const idx = cycle.indexOf(cur);
+          const next = idx === -1 ? null : cycle[(idx + 1) % cycle.length];
+          setTrackCell(t, stepIndex, next, ALL_BARS);
+          if (next === 'b') game.audio.previewHit('ride', 1.0, 'bell');
+          else if (next) game.audio.previewHit('ride', 0.95);
         } else {
           const cycle: CellValue[] = [null, '1', '2', '3'];
           const idx = cycle.indexOf(cur);

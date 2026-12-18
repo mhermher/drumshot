@@ -35,14 +35,14 @@ export const WEAPON_DEFS: Record<WeaponId, WeaponDef> = {
     shortName: 'KICK',
     mobileName: 'KCK',
     color: '#ff5a36',
-    role: 'Rear-Facing Pushback (0 DMG)',
+    role: 'Light Rear Cushion (0 DMG)',
     description:
-      'Pure 0-damage rear bass thruster: 100% pushback across the back 60°, 50% pushback on the flanking 60° rear wings, and 0 pushback in front.',
+      'Pure 0-damage rear bass cushion: modest pushback in the back 60°, half pushback on the flanking 60° rear wings, and strictly 0 pushback in front.',
     unlockSteps: [0],
     everyBar: 1,
     baseDamage: 0,
-    baseRadius: 158,
-    knockback: 168
+    baseRadius: 136,
+    knockback: 96
   },
   snare: {
     id: 'snare',
@@ -57,11 +57,11 @@ export const WEAPON_DEFS: Record<WeaponId, WeaponDef> = {
     everyBar: 1,
     baseDamage: 35,
     projectileSpeed: 660,
-    pierce: 1,
+    pierce: Infinity,
     ghostDamage: 15,
     ghostRadius: 13.5,
     ghostSpeed: 430,
-    ghostPierce: 2,
+    ghostPierce: Infinity,
     rimPelletCount: 5,
     rimPelletDamage: 12,
     rimSpeed: 760,
@@ -70,38 +70,43 @@ export const WEAPON_DEFS: Record<WeaponId, WeaponDef> = {
   },
   hihat: {
     id: 'hihat',
-    name: 'Hi-Hat (Cone / Ring / Clamp)',
+    name: 'Hi-Hat (Ring · Diffuse · Clamp)',
     shortName: 'HI-HAT',
     mobileName: 'HAT',
     color: '#7efce0',
     quadState: true,
-    role: 'Shrapnel Cone · Open Ring · Pedal Clamp',
+    role: 'Short-Range Ring · 0 Pushback · Quick Root',
     description:
-      'Closed (·): forward shrapnel cone. Open (○): 360° suspended shard ring. Pedal (✕): inward cymbal jaws that root enemies & violently slam Open shards inward!',
+      'All constrained to your inner Hi-Hat ring (0 pushback): Open (○) emanates 360° diffuse shrapnel out to the ring; Clamp (✕) pops shrapnel inward into a snapping ring line with a quick freeze/root; Closed (·) snaps the concentrated bracketing ring + short-range shrapnel.',
     unlockSteps: [0, 2, 4, 6],
     everyBar: 1,
-    baseDamage: 12,
+    baseDamage: 9,
     shardCount: 4,
-    openShardCount: 10,
-    openRadius: 122,
-    clampRadius: 138,
-    clampDamage: 46,
-    clampRootDuration: 0.65,
-    projectileSpeed: 570
+    openShardCount: 12,
+    openRadius: 130,
+    clampRadius: 132,
+    clampDamage: 24,
+    clampRootDuration: 0.5,
+    projectileSpeed: 490
   },
   ride: {
     id: 'ride',
-    name: 'Ride Cymbal',
+    name: 'Ride Cymbal (Bow · Bell)',
     shortName: 'RIDE',
     mobileName: 'RDE',
     color: '#7be8ff',
-    role: 'Frost / Freeze Shimmer',
-    description: 'Icy crystalline cymbal fan that CHILLS & slows enemies by 55% — 3 hits FREEZE them solid!',
+    role: 'Wide Frost Bow · Tight Focus Bell',
+    description:
+      'Bow (·): wide icy crystal fan that chills whole crowds. Bell (▲): tight, focused crystal lance cluster that converges to rapidly Freeze priority targets!',
     unlockSteps: [0, 2, 4, 6],
     everyBar: 1,
     baseDamage: 16,
-    projectileSpeed: 530,
+    projectileSpeed: 520,
     dartCount: 3,
+    bowSpread: 0.3,
+    bellSpread: 0.065,
+    bellSpeed: 650,
+    bellDamageMult: 1.18,
     chillDuration: 2.3,
     freezeDuration: 1.45
   },
@@ -217,6 +222,10 @@ export function createEmptyBars(): CellValue[][] {
 
 export function isRimCell(val: CellValue | undefined): boolean {
   return val === 'r' || val === 'r2';
+}
+
+export function isRideBellCell(val: CellValue | undefined): boolean {
+  return val === 'b' || val === 'b2';
 }
 
 export function hasSnareRimshot(snareTrack: TrackState | undefined): boolean {

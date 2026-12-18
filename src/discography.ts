@@ -1,4 +1,4 @@
-// 24-Groove Autodetectable Discography — 100% Data-Driven Directly From track.bars[0..3][0..7]!
+// 27-Groove Autodetectable Discography — 100% Data-Driven Directly From track.bars[0..3][0..7]!
 
 import type {
   CellValue,
@@ -7,7 +7,7 @@ import type {
   GrooveState,
   TrackState
 } from './types';
-import { WEAPON_ORDER, isCellActive, isRimCell } from './weapons';
+import { WEAPON_ORDER, isCellActive, isRideBellCell, isRimCell } from './weapons';
 
 const STORAGE_KEY = 'beatSurvivor_discography_v1';
 
@@ -80,6 +80,9 @@ function helpers(state: GrooveState) {
     isCellActive(r[7]);
   const hasAnyHat = trackHasValue(tracks.hihat, (v) => isCellActive(v));
   const hasAnyRide = trackHasValue(tracks.ride, (v) => isCellActive(v));
+  const hasRideBell = trackHasValue(tracks.ride, (v) => isRideBellCell(v));
+  const hasRideBow = trackHasValue(tracks.ride, (v) => isCellActive(v) && !isRideBellCell(v));
+  const hasOffbeatRideBell = trackHasValue(tracks.ride, (v, _b, step) => isRideBellCell(v) && step % 2 === 1);
   const hasAnyRim = trackHasValue(tracks.snare, (v) => isRimCell(v));
   const hasGhostSnares = trackHasValue(tracks.snare, (v) => v === 'g' || v === '1g');
   const hasDoubleKick = trackHasValue(tracks.kick, (v) => v === '2' || v === '3');
@@ -149,6 +152,9 @@ function helpers(state: GrooveState) {
     hasRideSpang,
     hasAnyHat,
     hasAnyRide,
+    hasRideBell,
+    hasRideBow,
+    hasOffbeatRideBell,
     hasAnyRim,
     hasGhostSnares,
     hasDoubleKick,
@@ -213,6 +219,18 @@ export const DISCOGRAPHY: readonly GrooveDefinition[] = [
     check: (st) => {
       const x = helpers(st);
       return x.hasDoubleKick && x.tracks.china.unlocked && x.bpm >= 124;
+    }
+  },
+  {
+    id: 'rock_bell_chorus',
+    category: 'rock',
+    name: 'Rock Bell Chorus',
+    theme: 'rock',
+    priority: 52,
+    recipe: 'Ride Bell (▲) on Beats 1 & 3 + Snare on 2 & 4 + Kick',
+    check: (st) => {
+      const x = helpers(st);
+      return x.hasBackbeat && x.tracks.kick.unlocked && isRideBellCell(x.r[0]) && isRideBellCell(x.r[4]);
     }
   },
   {
@@ -422,7 +440,32 @@ export const DISCOGRAPHY: readonly GrooveDefinition[] = [
     }
   },
 
+  {
+    id: 'songo_latin_bell',
+    category: 'hiphop',
+    name: 'Songo / Latin Bell',
+    theme: 'funk',
+    priority: 63,
+    recipe: 'Syncopated Ride Bell (▲ on 2-& or 4-&) + Syncopated Kick or Snare Rimshot (◆)',
+    check: (st) => {
+      const x = helpers(st);
+      return x.hasOffbeatRideBell && (x.hasSyncKick || x.hasAnyRim);
+    }
+  },
+
   // ==================== MASTER KIT FEATS ====================
+  {
+    id: 'ride_bow_bell_master',
+    category: 'master',
+    name: 'Ride Virtuoso (Bow & Bell)',
+    theme: 'swing',
+    priority: 58,
+    recipe: 'Both Ride Bow (wide fan) AND Ride Bell (▲ tight focus) active together!',
+    check: (st) => {
+      const x = helpers(st);
+      return x.hasRideBow && x.hasRideBell;
+    }
+  },
   {
     id: 'open_choke_master',
     category: 'master',

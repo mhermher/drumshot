@@ -9,9 +9,9 @@ const DEMO_WEAPONS: readonly DemoWeaponSpec[] = [
   {
     id: 'kick',
     name: 'Bass Kick',
-    tag: '0-DMG REAR THRUSTER',
+    tag: '0-DMG LIGHT REAR CUSHION',
     color: '#ff5a36',
-    desc: 'Pure 0-damage rear-facing pushback fan: 100% shove in the center back 60°, 50% shove on the flanking 60° rear wings, and ZERO pushback in front!',
+    desc: 'Pure 0-damage light rear cushion: modest pushback in the back 60°, half pushback on the flanking 60° rear wings, and STRICTLY ZERO pushback in front!',
     soloSteps: [0, 4]
   },
   {
@@ -41,31 +41,62 @@ const DEMO_WEAPONS: readonly DemoWeaponSpec[] = [
   },
   {
     id: 'hihat',
-    name: 'Hi-Hat (Cone · Ring · Clamp)',
-    tag: 'UNIFIED SHARDS',
+    name: 'Hi-Hat (Full Ring Cycle)',
+    tag: 'SHORT RING · 0 PUSHBACK',
     color: '#7efce0',
-    desc: 'Closed (·): forward shrapnel cone. Open (○ on 2-&/4-&): 360° suspended shard ring. Pedal (✕ on 3/1): twin silver cymbal jaws clamp inward, rooting enemies & slamming Open shards shut!',
+    desc: 'All constrained to the inner ring (0 pushback): Open (○) emanates 360° diffuse shrapnel outward; Clamp (✕) pops shrapnel inward into a glowing ring line + quick root; Closed (·) holds the concentrated bracketing ring + short spray.',
     soloSteps: [0, 1, 2, 3, 4, 5, 6, 7],
     openSteps: [3, 7],
     pedalSteps: [0, 4]
   },
   {
+    id: 'hihat_open',
+    audioType: 'hihat',
+    audioVariant: 'open',
+    name: 'Open Hi-Hat (○ — Diffuse)',
+    tag: '360° SHORT SHRAPNEL',
+    color: '#a8ffee',
+    desc: 'Diffuse state: 360° short-range shrapnel emanating outward from the hero and stopping right at the inner Hi-Hat ring. Light diffuse damage, 0 pushback.',
+    soloSteps: [1, 3, 5, 7]
+  },
+  {
     id: 'hihat_pedal',
     audioType: 'hihat',
     audioVariant: 'pedal',
-    name: 'Hi-Hat Pedal Clamp (Standalone)',
-    tag: 'JAW CLAMP + ROOT',
-    color: '#b8fff0',
-    desc: 'Foot-pedal "CHICK!" snaps twin silver cymbal-jaw arcs inward, rooting nearby enemies in clamp brackets (0.65s) — and mega-chokes any active Open Hat ring!',
+    name: 'Hi-Hat Clamp (✕ — Inward Snap)',
+    tag: 'INWARD LINE + FREEZE',
+    color: '#d6fff8',
+    desc: 'Transition state: shrapnel pops INWARD to collect into a crisp glowing line right at the inner ring, snapping enemies with a quick freeze/root (0 pushback).',
     soloSteps: [2, 6]
   },
   {
+    id: 'hihat_closed',
+    audioType: 'hihat',
+    audioVariant: 'closed',
+    name: 'Closed Hi-Hat (· — Concentrated)',
+    tag: 'BRACKETING RING + SPRAY',
+    color: '#7efce0',
+    desc: 'Concentrated state: crisp twin silver-mint bracketing arcs locked right at the inner ring + short-range forward shrapnel constrained inside the ring (0 pushback).',
+    soloSteps: [0, 1, 2, 3, 4, 5, 6, 7]
+  },
+  {
     id: 'ride',
-    name: 'Ride Cymbal',
-    tag: 'FROST / FREEZE',
+    name: 'Ride Cymbal (Bow · Bell ▲)',
+    tag: 'WIDE BOW · TIGHT BELL',
     color: '#7be8ff',
-    desc: 'Icy crystalline shimmer fan that CHILLS & slows enemies by 55% — 3 hits FREEZE them solid!',
-    soloSteps: [0, 2, 3, 4, 6, 7]
+    desc: 'Bow (·): wide icy shimmer fan (0.30 rad) that chills crowds. Bell (▲ on 1 & 3): tight focused crystal lances (0.065 rad) that converge to rapidly Freeze targets!',
+    soloSteps: [0, 2, 3, 4, 6, 7],
+    bellSteps: [0, 4]
+  },
+  {
+    id: 'ride_bell',
+    audioType: 'ride',
+    audioVariant: 'bell',
+    name: 'Ride Bell (▲ — Tight Focus)',
+    tag: 'TIGHT CRYSTAL LANCE',
+    color: '#e2fcff',
+    desc: 'Cutting metallic Ride Bell PING! Fires a tight, high-velocity cluster of frost lances that converge on a single target for instant Freeze stacks.',
+    soloSteps: [0, 2, 4, 6]
   },
   {
     id: 'china',
@@ -138,11 +169,21 @@ interface DemoEnemy {
 }
 
 interface DemoProjectile {
-  kind: 'snare' | 'snare_ghost' | 'snare_rim_shard' | 'hat_shard' | 'ride_frost' | 'hitom' | 'midtom' | 'lotom_bounce';
+  kind:
+    | 'snare'
+    | 'snare_ghost'
+    | 'snare_rim_shard'
+    | 'hat_shard'
+    | 'ride_frost'
+    | 'ride_bell'
+    | 'hitom'
+    | 'midtom'
+    | 'lotom_bounce';
   x: number;
   y: number;
   vx: number;
   vy: number;
+  maxRange?: number;
   radius: number;
   damage: number;
   pierce?: number;
@@ -212,12 +253,23 @@ interface DemoSuspendedShard {
 }
 
 interface DemoClampJaw {
+  mode: 'bracket' | 'ring_line';
   radius: number;
+  targetRadius: number;
   startRadius: number;
   angle: number;
   life: number;
   maxLife: number;
   strong: boolean;
+}
+
+interface DemoClampShard {
+  ang: number;
+  startR: number;
+  targetR: number;
+  r: number;
+  life: number;
+  maxLife: number;
 }
 
 interface DemoLineVfx {
@@ -283,6 +335,7 @@ export class WeaponDemoLab {
   grenades: DemoGrenade[] = [];
   suspendedShards: DemoSuspendedShard[] = [];
   clampJaws: DemoClampJaw[] = [];
+  clampShards: DemoClampShard[] = [];
   chokeTrails: DemoLineVfx[] = [];
   ricochetBeams: DemoLineVfx[] = [];
   particles: DemoParticle[] = [];
@@ -356,9 +409,18 @@ export class WeaponDemoLab {
 
       if (this.selectedWeapon === 'splash') {
         this._lobSplashGrenade(this.audio.getStepDuration(0) * 2);
+      } else if (this.selectedWeapon === 'hihat_open') {
+        this.audio.previewHit('hihat', 0.98, 'open');
+        this._fireDemoWeapon('hihat', 'open');
       } else if (this.selectedWeapon === 'hihat_pedal') {
         this.audio.previewHit('hihat', 1.0, 'pedal');
         this._fireDemoWeapon('hihat', 'pedal');
+      } else if (this.selectedWeapon === 'hihat_closed') {
+        this.audio.previewHit('hihat', 0.9, 'closed');
+        this._fireDemoWeapon('hihat', 'closed');
+      } else if (this.selectedWeapon === 'ride_bell') {
+        this.audio.previewHit('ride', 1.0, 'bell');
+        this._fireDemoWeapon('ride', 'bell');
       } else if (this.selectedWeapon === 'snare_ghost') {
         this.audio.previewHit('snare', 0.45);
         this._fireDemoWeapon('snare', 'ghost');
@@ -488,9 +550,21 @@ export class WeaponDemoLab {
         if (w.soloSteps.includes(step)) {
           main.push({ type: 'splash', vel: 1.0 });
         }
+      } else if (w.id === 'hihat_open') {
+        if (w.soloSteps.includes(step)) {
+          main.push({ type: 'hihat', vel: 0.98, variant: 'open' });
+        }
       } else if (w.id === 'hihat_pedal') {
         if (w.soloSteps.includes(step)) {
           main.push({ type: 'hihat', vel: 1.0, variant: 'pedal' });
+        }
+      } else if (w.id === 'hihat_closed') {
+        if (w.soloSteps.includes(step)) {
+          main.push({ type: 'hihat', vel: step % 2 === 0 ? 0.92 : 0.72, variant: 'closed' });
+        }
+      } else if (w.id === 'ride_bell') {
+        if (w.soloSteps.includes(step)) {
+          main.push({ type: 'ride', vel: 1.0, variant: 'bell' });
         }
       } else if (w.id === 'snare_ghost') {
         if (w.soloSteps.includes(step)) {
@@ -500,6 +574,8 @@ export class WeaponDemoLab {
         let variant: DrumVariant = null;
         if (w.id === 'hihat') {
           variant = w.pedalSteps?.includes(step) ? 'pedal' : w.openSteps?.includes(step) ? 'open' : 'closed';
+        } else if (w.id === 'ride') {
+          variant = w.bellSteps?.includes(step) ? 'bell' : null;
         }
         main.push({ type: w.id as InstrumentAudioType, vel: step % 2 === 0 ? 1.0 : 0.82, variant });
       }
@@ -512,7 +588,9 @@ export class WeaponDemoLab {
     if (step === 3 || step === 7) main.push({ type: 'hihat', vel: 0.95, variant: 'open' });
     else if (step === 0 || step === 4) main.push({ type: 'hihat', vel: 1.0, variant: 'pedal' });
     else main.push({ type: 'hihat', vel: 0.78, variant: 'closed' });
-    if (step === 0 || step === 4) main.push({ type: 'ride', vel: 0.72 });
+    if (step === 0 || step === 4) {
+      main.push({ type: 'ride', vel: bar === 2 ? 0.92 : 0.72, variant: bar === 2 ? 'bell' : null });
+    }
 
     if (bar === 0 && step === 0) main.push({ type: 'crash', vel: 1.0 });
     if (bar === 1 && (step === 1 || step === 5)) main.push({ type: 'rim', vel: 0.96 });
@@ -606,8 +684,8 @@ export class WeaponDemoLab {
       const d = Math.hypot(dx, dy);
       if (d <= g.blastRadius + e.radius) {
         this._hitEnemy(e, 58, g.color);
-        e.kbX += (dx / (d || 1)) * 165;
-        e.kbY += (dy / (d || 1)) * 165;
+        e.kbX += (dx / (d || 1)) * 95;
+        e.kbY += (dy / (d || 1)) * 95;
       }
     }
     this.floatingTexts.push({
@@ -622,38 +700,80 @@ export class WeaponDemoLab {
 
   private _triggerClamp(isPedal: boolean): void {
     const hadOpen = this.suspendedShards.length > 0;
-    const clampR = 138;
-
-    this.clampJaws.push({
-      radius: clampR,
-      startRadius: clampR,
-      angle: this.aimAngle,
-      life: 0.21,
-      maxLife: 0.21,
-      strong: isPedal || hadOpen
-    });
+    const ringR = 132;
+    const snapCount = isPedal ? 16 : 10;
 
     if (hadOpen) {
       for (const sh of this.suspendedShards) {
-        this.chokeTrails.push({ x1: sh.x, y1: sh.y, x2: 0, y2: 0, life: 0.22, maxLife: 0.22 });
+        const startR = Math.max(ringR + 22, sh.r + 28);
+        this.clampShards.push({
+          ang: sh.ang,
+          startR,
+          targetR: ringR,
+          r: startR,
+          life: 0.18,
+          maxLife: 0.18
+        });
+        this.chokeTrails.push({
+          x1: Math.cos(sh.ang) * startR,
+          y1: Math.sin(sh.ang) * startR,
+          x2: Math.cos(sh.ang) * ringR,
+          y2: Math.sin(sh.ang) * ringR,
+          life: 0.2,
+          maxLife: 0.2
+        });
       }
       this.suspendedShards = [];
+    } else {
+      for (let i = 0; i < snapCount; i++) {
+        const ang = this.aimAngle + (i / snapCount) * Math.PI * 2;
+        const startR = ringR * (1.28 + (i % 2) * 0.12);
+        this.clampShards.push({
+          ang,
+          startR,
+          targetR: ringR,
+          r: startR,
+          life: 0.17,
+          maxLife: 0.17
+        });
+        this.chokeTrails.push({
+          x1: Math.cos(ang) * startR,
+          y1: Math.sin(ang) * startR,
+          x2: Math.cos(ang) * ringR,
+          y2: Math.sin(ang) * ringR,
+          life: 0.18,
+          maxLife: 0.18
+        });
+      }
     }
 
-    this.screenShake = Math.max(this.screenShake, hadOpen ? 4.8 : 2.8);
+    this.clampJaws.push({
+      mode: 'ring_line',
+      radius: ringR + 10,
+      startRadius: ringR + 10,
+      targetRadius: ringR,
+      angle: this.aimAngle,
+      life: 0.24,
+      maxLife: 0.24,
+      strong: isPedal || hadOpen
+    });
+
+    this.screenShake = Math.max(this.screenShake, isPedal ? 2.6 : 1.4);
     for (const e of this.enemies) {
-      if (Math.hypot(e.x, e.y) <= clampR + e.radius) {
-        this._hitEnemy(e, hadOpen ? 48 : 26, '#d6fff8');
-        e.rootTimer = Math.max(e.rootTimer, isPedal ? 0.72 : 0.35);
+      if (Math.hypot(e.x, e.y) <= ringR + e.radius) {
+        this._hitEnemy(e, hadOpen ? 30 : 22, '#d6fff8');
+        e.rootTimer = Math.max(e.rootTimer, isPedal ? (hadOpen ? 0.65 : 0.5) : 0.24);
+        e.kbX *= 0.1;
+        e.kbY *= 0.1;
       }
     }
     this.floatingTexts.push({
       x: 0,
       y: -66,
-      text: isPedal && hadOpen ? 'CHK! MEGA CLAMP' : isPedal ? 'PEDAL CLAMP!' : 'CHK!',
+      text: isPedal && hadOpen ? 'CHK! SNAP LOCK' : isPedal ? 'SNAP!' : 'CHK!',
       color: '#d6fff8',
-      life: 0.45,
-      maxLife: 0.45
+      life: 0.42,
+      maxLife: 0.42
     });
   }
 
@@ -669,35 +789,35 @@ export class WeaponDemoLab {
 
     if (type === 'kick') {
       this.kickFlash = 1.0;
-      this.screenShake = Math.max(this.screenShake, 4.4);
+      this.screenShake = Math.max(this.screenShake, 3.4);
+      const radius = 136;
+      const kb = 96;
+      const aimX = Math.cos(this.aimAngle);
+      const aimY = Math.sin(this.aimAngle);
       const rearAngle = this.aimAngle + Math.PI;
       for (let i = 0; i < 3; i++) {
         this.shockwaves.push({
           x: 0,
           y: 0,
           radius: 18 - i * 14,
-          maxRadius: 170 - i * 14,
+          maxRadius: radius - i * 14,
           color: i === 0 ? '#ff6a3d' : '#ff3d1f',
           alpha: 1 - i * 0.22,
           thick: i === 0,
           rearAngle
         });
       }
-      const HALF_CORE = Math.PI / 6;
-      const HALF_REAR = Math.PI / 2;
+      const COS_CORE = Math.cos(Math.PI / 6);
       for (const e of this.enemies) {
         const dist = Math.hypot(e.x, e.y);
-        if (dist > 168 + e.radius) continue;
-        let diff = Math.atan2(e.y, e.x) - rearAngle;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        const absDiff = Math.abs(diff);
-        if (absDiff > HALF_REAR) continue;
-        const zoneMult = absDiff <= HALF_CORE ? 1.0 : 0.5;
-        const nx = e.x / (dist || 1);
-        const ny = e.y / (dist || 1);
-        e.kbX += nx * 168 * zoneMult;
-        e.kbY += ny * 168 * zoneMult;
+        if (dist < 0.01 || dist > radius + e.radius) continue;
+        const nx = e.x / dist;
+        const ny = e.y / dist;
+        const dotRear = -(nx * aimX + ny * aimY);
+        if (dotRear <= 0.05) continue; // Strictly ZERO pushback in front!
+        const zoneMult = dotRear >= COS_CORE ? 1.0 : 0.5;
+        e.kbX += nx * kb * zoneMult * 0.78;
+        e.kbY += ny * kb * zoneMult * 0.78;
       }
       return;
     }
@@ -712,7 +832,7 @@ export class WeaponDemoLab {
           vy: Math.sin(this.aimAngle) * 430,
           radius: 13.5,
           damage: 15,
-          pierce: 2,
+          pierce: Infinity,
           hitSet: new Set(),
           color: '#7ef3ff',
           life: 1.35
@@ -727,7 +847,7 @@ export class WeaponDemoLab {
         vy: Math.sin(this.aimAngle) * 650,
         radius: 6,
         damage: 36,
-        pierce: 1,
+        pierce: Infinity,
         hitSet: new Set(),
         color: '#00e5ff',
         life: 1.4
@@ -736,38 +856,78 @@ export class WeaponDemoLab {
     }
 
     if (type === 'hihat') {
+      const ringR = 132;
+      const spd = 490;
+      const maxLife = Math.max(0.18, (ringR - 14) / spd);
+
       if (variant === 'open') {
+        // 360° short-range diffuse shrapnel emanating outward to ringR (0 pushback)
+        for (let i = 0; i < 12; i++) {
+          const ang = this.aimAngle + (i / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.08;
+          this.projectiles.push({
+            kind: 'hat_shard',
+            x: Math.cos(ang) * 16,
+            y: Math.sin(ang) * 16,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            maxRange: ringR,
+            radius: 3.8,
+            damage: 9,
+            pierce: 0,
+            hitSet: new Set(),
+            color: '#a8ffee',
+            life: maxLife
+          });
+        }
         this.suspendedShards = [];
         for (let i = 0; i < 10; i++) {
-          const ang = this.aimAngle + (i / 10) * Math.PI * 2;
+          const ang = this.aimAngle + (i / 10) * Math.PI * 2 + 0.14;
           this.suspendedShards.push({
             ang,
-            r: 24,
-            targetR: 120 + (i % 2) * 16,
-            x: Math.cos(ang) * 24,
-            y: Math.sin(ang) * 24,
+            r: 22,
+            targetR: ringR * (0.64 + (i % 3) * 0.16),
+            x: Math.cos(ang) * 22,
+            y: Math.sin(ang) * 22,
             spin: ang,
-            life: 0.72
+            life: 0.58
           });
         }
       } else if (variant === 'pedal') {
         this._triggerClamp(true);
       } else {
+        // Closed: concentrated bracketing ring at ringR + short-range forward shrapnel inside ring (0 pushback)
+        this.clampJaws.push({
+          mode: 'bracket',
+          radius: ringR + 7,
+          startRadius: ringR + 7,
+          targetRadius: ringR,
+          angle: this.aimAngle,
+          life: 0.2,
+          maxLife: 0.2,
+          strong: false
+        });
+        for (const e of this.enemies) {
+          const dist = Math.hypot(e.x, e.y);
+          if (Math.abs(dist - ringR) <= 22 + e.radius) {
+            this._hitEnemy(e, 8, '#a8ffee');
+          }
+        }
         for (let i = 0; i < 4; i++) {
-          const spread = (i - 1.5) * 0.14 + (Math.random() - 0.5) * 0.05;
+          const spread = (i - 1.5) * 0.16 + (Math.random() - 0.5) * 0.05;
           const a = this.aimAngle + spread;
           this.projectiles.push({
             kind: 'hat_shard',
-            x: Math.cos(a) * 18,
-            y: Math.sin(a) * 18,
-            vx: Math.cos(a) * 560,
-            vy: Math.sin(a) * 560,
-            radius: 3.5,
-            damage: 14,
+            x: Math.cos(a) * 16,
+            y: Math.sin(a) * 16,
+            vx: Math.cos(a) * spd,
+            vy: Math.sin(a) * spd,
+            maxRange: ringR,
+            radius: 3.6,
+            damage: 9,
             pierce: 0,
             hitSet: new Set(),
             color: '#7efce0',
-            life: 0.42
+            life: maxLife
           });
         }
         if (this.suspendedShards.length > 0) {
@@ -778,20 +938,24 @@ export class WeaponDemoLab {
     }
 
     if (type === 'ride') {
+      const isBell = variant === 'bell';
+      const spread = isBell ? 0.065 : 0.3;
+      const spd = isBell ? 650 : 520;
+      const dmg = isBell ? 21 : 18;
       for (let i = -1; i <= 1; i++) {
-        const a = this.aimAngle + i * 0.22;
+        const a = this.aimAngle + i * spread;
         this.projectiles.push({
-          kind: 'ride_frost',
+          kind: isBell ? 'ride_bell' : 'ride_frost',
           x: Math.cos(a) * 18,
           y: Math.sin(a) * 18,
-          vx: Math.cos(a) * 520,
-          vy: Math.sin(a) * 520,
-          radius: 5.5,
-          damage: 18,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          radius: isBell ? 5.2 : 5.5,
+          damage: dmg,
           pierce: 1,
           hitSet: new Set(),
-          color: '#8cf0ff',
-          life: 1.2
+          color: isBell ? '#e2fcff' : '#8cf0ff',
+          life: isBell ? 1.15 : 1.2
         });
       }
       return;
@@ -842,8 +1006,8 @@ export class WeaponDemoLab {
         while (diff < -Math.PI) diff += Math.PI * 2;
         if (Math.abs(diff) <= arc * 0.55) {
           this._hitEnemy(e, 68, '#ffd13b');
-          e.kbX += (e.x / (dist || 1)) * 160;
-          e.kbY += (e.y / (dist || 1)) * 160;
+          e.kbX += (e.x / (dist || 1)) * 95;
+          e.kbY += (e.y / (dist || 1)) * 95;
         }
       }
       return;
@@ -1086,8 +1250,8 @@ export class WeaponDemoLab {
           e.burnTimer = Math.max(e.burnTimer, cw.burnDuration);
           e.burnDps = Math.max(e.burnDps, cw.burnDps);
           e.burnTickTimer = Math.min(e.burnTickTimer || 0.25, 0.25);
-          e.kbX += Math.cos(cw.angle) * 115;
-          e.kbY += Math.sin(cw.angle) * 115;
+          e.kbX += Math.cos(cw.angle) * 65;
+          e.kbY += Math.sin(cw.angle) * 65;
         }
       }
     }
@@ -1119,8 +1283,17 @@ export class WeaponDemoLab {
       const cj = this.clampJaws[i];
       cj.life -= dt;
       const t = Math.max(0, cj.life / cj.maxLife);
-      cj.radius = 20 + (cj.startRadius - 20) * t * t;
+      cj.radius = cj.targetRadius + (cj.startRadius - cj.targetRadius) * t * t;
       if (cj.life <= 0) this.clampJaws.splice(i, 1);
+    }
+
+    for (let i = this.clampShards.length - 1; i >= 0; i--) {
+      const cs = this.clampShards[i];
+      cs.life -= dt;
+      const progress = 1 - Math.max(0, cs.life / cs.maxLife);
+      const ease = 1 - Math.pow(1 - progress, 3);
+      cs.r = cs.startR + (cs.targetR - cs.startR) * ease;
+      if (cs.life <= 0) this.clampShards.splice(i, 1);
     }
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
@@ -1128,6 +1301,10 @@ export class WeaponDemoLab {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.life -= dt;
+      if (p.maxRange !== undefined && Math.hypot(p.x, p.y) >= p.maxRange) {
+        this.projectiles.splice(i, 1);
+        continue;
+      }
       if (p.life <= 0) {
         this.projectiles.splice(i, 1);
         continue;
@@ -1148,7 +1325,7 @@ export class WeaponDemoLab {
             e.kbY += (p.vy / spd) * p.knockback;
           }
 
-          if (p.kind === 'ride_frost') {
+          if (p.kind === 'ride_frost' || p.kind === 'ride_bell') {
             e.chillTimer = 2.2;
             e.chillStacks = (e.chillStacks || 0) + 1;
             if (e.chillStacks >= 3) {
@@ -1272,11 +1449,13 @@ export class WeaponDemoLab {
             }
           } else if ((p.pierce ?? 0) > 0) {
             p.hitSet.add(e);
-            p.pierce = (p.pierce ?? 1) - 1;
+            if (p.pierce !== Infinity) {
+              p.pierce = (p.pierce ?? 1) - 1;
+            }
           } else {
             consumed = true;
           }
-          break;
+          if (consumed || isTom) break;
         }
       }
       if (consumed) this.projectiles.splice(i, 1);
@@ -1538,19 +1717,75 @@ export class WeaponDemoLab {
       ctx.restore();
     }
 
-    // 5. Hi-Hat Open Shards + Pedal Clamp Jaws + Choke Trails
+    // 5. Unified Short-Range Hi-Hat Ring: Guide · Diffuse Shimmer · Inward Clamp Shards · Bracketing Ring
+    const isHiHatSelected =
+      this.mode === 'phrase' ||
+      this.selectedWeapon === 'hihat' ||
+      this.selectedWeapon === 'hihat_open' ||
+      this.selectedWeapon === 'hihat_pedal' ||
+      this.selectedWeapon === 'hihat_closed';
+    if (isHiHatSelected) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, 132, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(126, 252, 224, 0.24)';
+      ctx.setLineDash([4, 8]);
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
     for (const sh of this.suspendedShards) {
+      const a = Math.min(0.85, sh.life / 0.58);
       ctx.save();
       ctx.translate(sh.x, sh.y);
       ctx.rotate(sh.spin);
-      ctx.fillStyle = '#d6fff8';
+      ctx.globalAlpha = a * 0.72;
+      ctx.fillStyle = '#a8ffee';
+      ctx.shadowColor = '#7efce0';
+      ctx.shadowBlur = 9;
+      ctx.beginPath();
+      ctx.moveTo(6.5, 0);
+      ctx.lineTo(-4, -2.8);
+      ctx.lineTo(-1.8, 0);
+      ctx.lineTo(-4, 2.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    for (const ct of this.chokeTrails) {
+      const t = Math.max(0, ct.life / ct.maxLife);
+      ctx.save();
+      ctx.globalAlpha = t * 0.85;
+      ctx.strokeStyle = '#d6fff8';
+      ctx.shadowColor = '#7efce0';
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 2.4 * t;
+      ctx.beginPath();
+      ctx.moveTo(ct.x1, ct.y1);
+      ctx.lineTo(ct.x2, ct.y2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (const cs of this.clampShards) {
+      const t = Math.max(0, cs.life / cs.maxLife);
+      const sx = Math.cos(cs.ang) * cs.r;
+      const sy = Math.sin(cs.ang) * cs.r;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(cs.ang + Math.PI);
+      ctx.globalAlpha = Math.min(1, t * 1.4);
+      ctx.fillStyle = '#e8fffb';
       ctx.shadowColor = '#7efce0';
       ctx.shadowBlur = 12;
       ctx.beginPath();
       ctx.moveTo(8, 0);
-      ctx.lineTo(-5, -3.8);
+      ctx.lineTo(-4.5, -3.2);
       ctx.lineTo(-2, 0);
-      ctx.lineTo(-5, 3.8);
+      ctx.lineTo(-4.5, 3.2);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
@@ -1562,30 +1797,25 @@ export class WeaponDemoLab {
       ctx.rotate(cj.angle);
       ctx.strokeStyle = '#d6fff8';
       ctx.shadowColor = '#7efce0';
-      ctx.shadowBlur = 16;
+      ctx.shadowBlur = cj.mode === 'ring_line' ? 20 : 14;
       ctx.globalAlpha = t;
-      ctx.lineWidth = (cj.strong ? 6 : 4) * t + 1.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, cj.radius, -1.25, 1.25);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(0, 0, cj.radius, Math.PI - 1.25, Math.PI + 1.25);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    for (const ct of this.chokeTrails) {
-      const t = Math.max(0, ct.life / ct.maxLife);
-      ctx.save();
-      ctx.globalAlpha = t;
-      ctx.strokeStyle = '#d6fff8';
-      ctx.shadowColor = '#7efce0';
-      ctx.shadowBlur = 12;
-      ctx.lineWidth = 3 * t;
-      ctx.beginPath();
-      ctx.moveTo(ct.x1, ct.y1);
-      ctx.lineTo(ct.x2, ct.y2);
-      ctx.stroke();
+      if (cj.mode === 'ring_line') {
+        ctx.lineWidth = (cj.strong ? 5.2 : 3.5) * t + 1.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, cj.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6 * t;
+        ctx.stroke();
+      } else {
+        ctx.lineWidth = 4.2 * t + 1.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, cj.radius, -1.25, 1.25);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, cj.radius, Math.PI - 1.25, Math.PI + 1.25);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -1709,6 +1939,23 @@ export class WeaponDemoLab {
         ctx.lineTo(0, 5);
         ctx.closePath();
         ctx.fill();
+      } else if (p.kind === 'ride_bell') {
+        const ang = Math.atan2(p.vy, p.vx);
+        ctx.translate(p.x, p.y);
+        ctx.rotate(ang);
+        ctx.shadowColor = '#a8f4ff';
+        ctx.shadowBlur = 15;
+        ctx.beginPath();
+        ctx.moveTo(14, 0);
+        ctx.lineTo(1, -3.5);
+        ctx.lineTo(-10, 0);
+        ctx.lineTo(1, 3.5);
+        ctx.closePath();
+        ctx.fillStyle = '#e8fdff';
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
       } else {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);

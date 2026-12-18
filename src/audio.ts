@@ -318,7 +318,11 @@ export class BeatAudioEngine {
         this._playRimshot(time, dynVel, level, jitter);
         break;
       case 'ride':
-        this._playRide(time, dynVel, level, jitter);
+        if (variant === 'bell') {
+          this._playRideBell(time, dynVel, level, jitter);
+        } else {
+          this._playRide(time, dynVel, level, jitter);
+        }
         break;
       case 'crash':
         this._playCrash(time, dynVel, level);
@@ -619,52 +623,76 @@ export class BeatAudioEngine {
   private _playChina(time: number, vel: number, level: number): void {
     const ctx = this.ctx!;
     const comp = this.compressor!;
-    const decay = 0.56 + Math.min(level, 4) * 0.06;
+    const decay = 0.44 + Math.min(level, 4) * 0.045;
 
+    // 1. Main warm, explosive cymbal wash (darker & punchier than Crash, smooth & musical)
     const noise = ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
 
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(2950, time);
-    bp.Q.setValueAtTime(0.65, time);
-
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.setValueAtTime(1600, time);
+    hp.frequency.setValueAtTime(2400, time);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(9200, time);
+
+    const bodyPeak = ctx.createBiquadFilter();
+    bodyPeak.type = 'peaking';
+    bodyPeak.frequency.setValueAtTime(3400, time);
+    bodyPeak.Q.setValueAtTime(0.9, time);
+    bodyPeak.gain.setValueAtTime(4.5, time);
 
     const nGain = ctx.createGain();
     nGain.gain.setValueAtTime(0.001, time);
-    nGain.gain.linearRampToValueAtTime(0.48 * vel, time + 0.005);
+    nGain.gain.linearRampToValueAtTime(0.42 * vel, time + 0.004);
     nGain.gain.exponentialRampToValueAtTime(0.001, time + decay);
 
-    noise.connect(bp);
-    bp.connect(hp);
-    hp.connect(nGain);
+    noise.connect(hp);
+    hp.connect(lp);
+    lp.connect(bodyPeak);
+    bodyPeak.connect(nGain);
     nGain.connect(comp);
     noise.start(time);
     noise.stop(time + decay + 0.03);
 
-    const ratios = [235, 341, 478, 619, 845, 1105];
+    // 2. Short inverted-edge bark transient ("ch-KSH!") for distinct China character without tonal clash
+    const barkNoise = ctx.createBufferSource();
+    barkNoise.buffer = this.noiseBuffer;
+    const barkBp = ctx.createBiquadFilter();
+    barkBp.type = 'bandpass';
+    barkBp.frequency.setValueAtTime(2150, time);
+    barkBp.Q.setValueAtTime(1.6, time);
+    const barkGain = ctx.createGain();
+    barkGain.gain.setValueAtTime(0.001, time);
+    barkGain.gain.linearRampToValueAtTime(0.32 * vel, time + 0.003);
+    barkGain.gain.exponentialRampToValueAtTime(0.001, time + 0.055);
+    barkNoise.connect(barkBp);
+    barkBp.connect(barkGain);
+    barkGain.connect(comp);
+    barkNoise.start(time);
+    barkNoise.stop(time + 0.065);
+
+    // 3. Subtle high-passed bronze shimmer (brief & high-frequency so it blends cleanly, never buzzy/dissonant)
+    const ratios = [318, 472, 604, 788, 992, 1310];
     const metalFilter = ctx.createBiquadFilter();
-    metalFilter.type = 'bandpass';
-    metalFilter.frequency.setValueAtTime(2600, time);
-    metalFilter.Q.setValueAtTime(0.85, time);
+    metalFilter.type = 'highpass';
+    metalFilter.frequency.setValueAtTime(4400, time);
 
     const metalGain = ctx.createGain();
-    metalGain.gain.setValueAtTime(0.18 * vel, time);
-    metalGain.gain.exponentialRampToValueAtTime(0.001, time + decay * 0.85);
+    metalGain.gain.setValueAtTime(0.06 * vel, time);
+    metalGain.gain.exponentialRampToValueAtTime(0.001, time + decay * 0.38);
 
     metalFilter.connect(metalGain);
     metalGain.connect(comp);
 
     for (const freq of ratios) {
       const osc = ctx.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq * 1.9, time);
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(freq * 2.25, time);
       osc.connect(metalFilter);
       osc.start(time);
-      osc.stop(time + decay * 0.88);
+      osc.stop(time + decay * 0.42);
     }
   }
 
@@ -745,6 +773,64 @@ export class BeatAudioEngine {
     pingGain.connect(comp);
     ping.start(time);
     ping.stop(time + decay * 1.2 + 0.02);
+  }
+
+  private _playRideBell(time: number, vel: number, level: number, jitter: number): void {
+    const ctx = this.ctx!;
+    const comp = this.compressor!;
+    const decay = 0.24 + Math.min(level, 4) * 0.02;
+
+    // 1. Crisp stick-on-dome transient click
+    const click = ctx.createBufferSource();
+    click.buffer = this.noiseBuffer;
+    const clickBp = ctx.createBiquadFilter();
+    clickBp.type = 'bandpass';
+    clickBp.frequency.setValueAtTime(5400 * jitter, time);
+    clickBp.Q.setValueAtTime(1.8, time);
+    const clickGain = ctx.createGain();
+    clickGain.gain.setValueAtTime(0.001, time);
+    clickGain.gain.linearRampToValueAtTime(0.28 * vel, time + 0.002);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, time + 0.024);
+    click.connect(clickBp);
+    clickBp.connect(clickGain);
+    clickGain.connect(comp);
+    click.start(time);
+    click.stop(time + 0.032);
+
+    // 2. Dry, tight high shimmer air (much less wash than the bow)
+    const air = ctx.createBufferSource();
+    air.buffer = this.noiseBuffer;
+    const airHp = ctx.createBiquadFilter();
+    airHp.type = 'highpass';
+    airHp.frequency.setValueAtTime(8400, time);
+    const airGain = ctx.createGain();
+    airGain.gain.setValueAtTime(0.13 * vel, time);
+    airGain.gain.exponentialRampToValueAtTime(0.001, time + 0.095);
+    air.connect(airHp);
+    airHp.connect(airGain);
+    airGain.connect(comp);
+    air.start(time);
+    air.stop(time + 0.11);
+
+    // 3. Focused cutting bronze bell partials (clear metallic PING!)
+    const bellPartials: ReadonlyArray<{ type: OscillatorType; freq: number; gain: number; dur: number }> = [
+      { type: 'triangle', freq: 2560 * jitter, gain: 0.155 * vel, dur: decay },
+      { type: 'sine', freq: 3860 * jitter, gain: 0.095 * vel, dur: decay * 0.78 },
+      { type: 'sine', freq: 5420 * jitter, gain: 0.048 * vel, dur: decay * 0.52 }
+    ];
+    for (const part of bellPartials) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = part.type;
+      osc.frequency.setValueAtTime(part.freq, time);
+      g.gain.setValueAtTime(0.001, time);
+      g.gain.linearRampToValueAtTime(part.gain, time + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0008, time + part.dur);
+      osc.connect(g);
+      g.connect(comp);
+      osc.start(time);
+      osc.stop(time + part.dur + 0.02);
+    }
   }
 
   private _playCrash(time: number, vel: number, level: number): void {

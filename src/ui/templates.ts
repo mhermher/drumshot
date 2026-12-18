@@ -21,6 +21,7 @@ import {
   isBarSpecificCell,
   isCellActive,
   isOnBeat,
+  isRideBellCell,
   isRimCell
 } from '../weapons';
 
@@ -74,8 +75,12 @@ export function mountAppShell(root: HTMLElement): void {
           <a href="demo.html" class="hud-btn hud-link-btn" title="Open the interactive Weapon & Phrase Demo Lab">
             Weapons
           </a>
-          <button id="btn-discography" class="hud-btn" title="View your 24-Groove Discography achievements">
-            Grooves 0/24
+          <button
+            id="btn-discography"
+            class="hud-btn"
+            title=${`View your ${DISCOGRAPHY.length}-Groove Discography achievements`}
+          >
+            Grooves 0/${DISCOGRAPHY.length}
           </button>
           <button id="btn-sandbox" class="hud-btn" title="Unlock all 10 drums and paint beats live">Beat Lab</button>
           <button id="btn-mute" class="hud-btn" title="Mute audio (M)">Sound</button>
@@ -88,7 +93,7 @@ export function mountAppShell(root: HTMLElement): void {
         <canvas id="game-canvas"></canvas>
 
         <div id="sandbox-banner" class="sandbox-banner hidden">
-          BEAT LAB — Click B1–B4 to edit any bar • BRUSH (1× / 2× / 3× / FLAM / GHOST / RIMSHOT ◆) • Hi-Hat cycles · / ·· / ○ / ✕
+          BEAT LAB — Click B1–B4 to edit any bar • BRUSH (1× / 2× / 3× / FLAM / GHOST / RIMSHOT ◆) • Hi-Hat cycles · / ·· / ○ / ✕ • Ride cycles Bow / Bell ▲
         </div>
 
         <div id="groove-toast" class="groove-toast hidden"></div>
@@ -210,8 +215,8 @@ export function renderHomeHub(container: HTMLElement, props: HomeHubProps): void
   const legendEntries: Array<{ color: string; title: string; subtitle: string }> = [
     { color: WEAPON_DEFS.snare.color, title: 'Snare (1× · g · ◆)', subtitle: 'Bolt · Wide Ghost Pulse · Rimshot Spray' },
     { color: WEAPON_DEFS.kick.color, title: WEAPON_DEFS.kick.name, subtitle: '0-DMG rear-only pushback cone' },
-    { color: WEAPON_DEFS.hihat.color, title: 'Hi-Hat (· / ○ / ✕)', subtitle: 'Cone · 360° Shards · Pedal Clamp' },
-    { color: WEAPON_DEFS.ride.color, title: WEAPON_DEFS.ride.name, subtitle: 'Frost fan that chills & freezes' },
+    { color: WEAPON_DEFS.hihat.color, title: 'Hi-Hat (· / ○ / ✕)', subtitle: 'Short-range ring · 360° Diffuse · Snap Clamp' },
+    { color: WEAPON_DEFS.ride.color, title: 'Ride (Bow · Bell ▲)', subtitle: 'Wide frost fan · Tight focus bell' },
     { color: WEAPON_DEFS.crash.color, title: WEAPON_DEFS.crash.name, subtitle: WEAPON_DEFS.crash.role },
     { color: WEAPON_DEFS.china.color, title: 'China Flame Arc', subtitle: 'Peaks at aim depth & burns' },
     { color: WEAPON_DEFS.splash.color, title: WEAPON_DEFS.splash.name, subtitle: '1-beat lob straight to aim depth' },
@@ -350,6 +355,8 @@ function cellShortLabel(val: CellValue | undefined, fallback: string): string {
   if (val === '1g') return '1g';
   if (val === 'r') return '◆';
   if (val === 'r2') return '◆◆';
+  if (val === 'b') return '▲';
+  if (val === 'b2') return '▲▲';
   if (val === 'c2') return '··';
   if (val === 'o') return '○';
   if (val === 'p') return '✕';
@@ -473,19 +480,25 @@ export function renderUpgradeModal(container: HTMLElement, props: UpgradeModalPr
                             ? 'RIM ◆◆'
                             : val === 'r'
                               ? 'RIM ◆'
-                              : val === '3'
-                                ? '3× TRIPLET'
-                                : val === '2'
-                                  ? '2× DOUBLET'
-                                  : val === 'f'
-                                    ? 'FLAM'
-                                    : val === 'g'
-                                      ? 'GHOST'
-                                      : val === '1g'
-                                        ? '1× + GHOST'
-                                        : val === '1'
-                                          ? '1× ON'
-                                          : 'OFF';
+                              : val === 'b2'
+                                ? 'BELL ▲▲'
+                                : val === 'b'
+                                  ? 'BELL ▲'
+                                  : val === '3'
+                                    ? '3× TRIPLET'
+                                    : val === '2'
+                                      ? '2× DOUBLET'
+                                      : val === 'f'
+                                        ? 'FLAM'
+                                        : val === 'g'
+                                          ? 'GHOST'
+                                          : val === '1g'
+                                            ? '1× + GHOST'
+                                            : val === '1'
+                                              ? fsWeapon.id === 'ride'
+                                                ? 'BOW ·'
+                                                : '1× ON'
+                                              : 'OFF';
                       }
                     }
                     return html`
@@ -592,6 +605,12 @@ function ratchetCellTemplate(val: CellValue): TemplateResult | typeof nothing {
   if (val === 'r2') {
     return html`<div class="ratchet-bars rim-pips"><span class="r-diamond" data-sub="0">◆</span><span class="r-diamond" data-sub="1">◆</span></div>`;
   }
+  if (val === 'b') {
+    return html`<div class="ratchet-bars rim-pips"><span class="r-bell" data-sub="0">▲</span></div>`;
+  }
+  if (val === 'b2') {
+    return html`<div class="ratchet-bars rim-pips"><span class="r-bell" data-sub="0">▲</span><span class="r-bell" data-sub="1">▲</span></div>`;
+  }
   return nothing;
 }
 
@@ -652,19 +671,22 @@ export function renderSequencerGrid(container: HTMLElement, props: SequencerGrid
               const isOpen = Boolean(def.quadState) && val === 'o';
               const isPedal = Boolean(def.quadState) && val === 'p';
               const isRim = id === 'snare' && isRimCell(val);
+              const isBell = id === 'ride' && isRideBellCell(val);
               const isRatchet = !def.quadState && active && val !== '1';
 
               const title = sandboxMode
                 ? def.quadState
                   ? `Click (${scopeLabel}) to cycle ${def.shortName} on "${FULL_STEP_NAMES[s]}" (Off → · → ·· → ○ → ✕)`
-                  : `Paint ${BRUSH_LABELS[editBrush]} on ${def.shortName} "${FULL_STEP_NAMES[s]}" (${scopeLabel})`
+                  : id === 'ride' && editBrush === '1'
+                    ? `Click (${scopeLabel}) to cycle RIDE on "${FULL_STEP_NAMES[s]}" (Off → Bow → Bell ▲)`
+                    : `Paint ${BRUSH_LABELS[editBrush]} on ${def.shortName} "${FULL_STEP_NAMES[s]}" (${scopeLabel})`
                 : '';
 
               return html`
                 <button
                   class="seq-cell ${isOnBeat(s) ? 'strong beat-start' : 'offbeat'} ${active ? 'on' : ''} ${isRatchet
                     ? 'ratchet-cell'
-                    : ''} ${isRim ? 'rim-cell' : ''} ${isFlair ? 'bar-flair' : ''} ${isClosed2x
+                    : ''} ${isRim ? 'rim-cell' : ''} ${isBell ? 'bell-cell' : ''} ${isFlair ? 'bar-flair' : ''} ${isClosed2x
                     ? 'closed-2x'
                     : ''} ${isOpen ? 'open-hat' : ''} ${isPedal ? 'pedal-hat' : ''} ${sandboxMode ? 'editable' : ''}"
                   data-step=${s}
@@ -697,18 +719,19 @@ export function renderSequencerGrid(container: HTMLElement, props: SequencerGrid
 
 export function renderHudBonusStatus(
   container: HTMLElement,
-  activeBonuses: ReadonlyArray<{ color: string; bonusLabel: string }>,
+  activeBonuses: ReadonlyArray<{ color: string; bonusLabel: string; expireTimer?: number }>,
   nextSecs: number
 ): void {
   container.classList.toggle('active', activeBonuses.length > 0);
   if (activeBonuses.length > 0) {
     render(
-      html`${activeBonuses.map(
-        (b) => html`<span class="hud-bonus-pill" style=${`--bcol:${b.color}`}>${b.bonusLabel}</span>`
-      )}`,
+      html`${activeBonuses.map((b) => {
+        const secs = b.expireTimer !== undefined ? ` ${Math.max(1, Math.ceil(b.expireTimer))}s` : '';
+        return html`<span class="hud-bonus-pill" style=${`--bcol:${b.color}`}>${b.bonusLabel}${secs}</span>`;
+      })}`,
       container
     );
   } else {
-    render(html`Next ★ Bonuses in ${nextSecs}s`, container);
+    render(html`Next ★ Orbiter in ${nextSecs}s`, container);
   }
 }

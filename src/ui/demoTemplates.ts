@@ -5,8 +5,8 @@ import { STEP_LABELS } from '../audio';
 
 export interface DemoWeaponSpec {
   id: string;
-  audioType?: 'hihat' | 'snare';
-  audioVariant?: 'pedal';
+  audioType?: 'hihat' | 'snare' | 'ride';
+  audioVariant?: 'open' | 'pedal' | 'closed' | 'bell';
   name: string;
   tag: string;
   color: string;
@@ -14,6 +14,7 @@ export interface DemoWeaponSpec {
   soloSteps: number[];
   openSteps?: number[];
   pedalSteps?: number[];
+  bellSteps?: number[];
 }
 
 export function mountDemoShell(root: HTMLElement): void {

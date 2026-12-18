@@ -1337,12 +1337,19 @@ kbd {
   box-shadow: 0 0 11px rgba(123, 232, 255, 0.65);
 }
 
+.seq-cell.on.bell-cell {
+  background: rgba(180, 245, 255, 0.24);
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 0 11px rgba(168, 244, 255, 0.8);
+}
+
 .ratchet-bars.rim-pips {
   align-items: center;
   gap: 3px;
 }
 
-.r-diamond {
+.r-diamond,
+.r-bell {
   font-size: 11px;
   line-height: 1;
   color: #d8fcff;
@@ -1350,7 +1357,14 @@ kbd {
   transition: transform 0.06s ease, color 0.06s ease;
 }
 
-.r-diamond.lit {
+.r-bell {
+  font-size: 10px;
+  color: #ffffff;
+  text-shadow: 0 0 7px #7be8ff;
+}
+
+.r-diamond.lit,
+.r-bell.lit {
   color: #ffffff;
   transform: scale(1.25);
   text-shadow: 0 0 10px #ffffff;

@@ -13,7 +13,7 @@ export type WeaponId =
   | 'lotom';
 
 export type InstrumentAudioType = WeaponId | 'rim' | 'splash_lob';
-export type DrumVariant = 'closed' | 'open' | 'pedal' | 'choke' | 'rim' | 'ghost' | null;
+export type DrumVariant = 'closed' | 'open' | 'pedal' | 'choke' | 'rim' | 'ghost' | 'bell' | null;
 
 export type FeelId = 'rock' | 'funk' | 'swing';
 export type Bar4FillId = 'none' | 'toms' | 'snare' | 'linear' | 'flam' | 'cymbal' | 'double';
@@ -22,8 +22,9 @@ export type BrushValue = '1' | '2' | '3' | 'f' | 'g' | 'r';
 
 export type StandardCell = null | '1' | '2' | '3' | 'f' | 'g' | '1g';
 export type SnareCell = StandardCell | 'r' | 'r2';
+export type RideCell = StandardCell | 'b' | 'b2';
 export type HiHatCell = null | 'c' | 'c2' | 'o' | 'p';
-export type CellValue = StandardCell | SnareCell | HiHatCell;
+export type CellValue = StandardCell | SnareCell | RideCell | HiHatCell;
 
 export type BonusCategoryId = 'snare' | 'kick' | 'hihat' | 'cymbals' | 'toms' | 'groove';
 export type GrooveCategoryId = 'rock' | 'funk' | 'club' | 'jazz' | 'hiphop' | 'master';
@@ -101,6 +102,10 @@ export interface WeaponDef {
   clampDamage?: number;
   clampRootDuration?: number;
   dartCount?: number;
+  bowSpread?: number;
+  bellSpread?: number;
+  bellSpeed?: number;
+  bellDamageMult?: number;
   chillDuration?: number;
   freezeDuration?: number;
   baseRange?: number;
