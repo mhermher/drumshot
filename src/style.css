@@ -1404,47 +1404,28 @@ kbd {
   margin-bottom: 4px;
 }
 
-.bonus-timeout-wrap {
-  margin: 0 auto 14px;
-  max-width: 520px;
+.upgrade-card.rarity-common {
+  border-color: rgba(230, 237, 247, 0.32);
 }
 
-.bonus-timeout-hdr {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--text-dim);
-  margin-bottom: 5px;
+.upgrade-card.rarity-uncommon {
+  border-color: rgba(77, 255, 145, 0.48);
+  box-shadow: 0 0 18px rgba(77, 255, 145, 0.12);
 }
 
-.bonus-timeout-hdr strong {
-  color: var(--cyan);
-  font-weight: 800;
+.upgrade-card.rarity-rare {
+  border-color: rgba(56, 182, 255, 0.56);
+  box-shadow: 0 0 22px rgba(56, 182, 255, 0.18);
 }
 
-.bonus-timeout-track {
-  height: 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  overflow: hidden;
+.upgrade-card.rarity-epic {
+  border-color: rgba(192, 108, 255, 0.65);
+  box-shadow: 0 0 26px rgba(192, 108, 255, 0.24);
 }
 
-.bonus-timeout-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #00e5ff, #ffe047);
-  transition: width 0.14s linear;
-}
-
-.bonus-timeout-wrap.urgent .bonus-timeout-hdr strong {
-  color: #ff5c7c;
-}
-
-.bonus-timeout-wrap.urgent .bonus-timeout-fill {
-  background: linear-gradient(90deg, #ff3b7f, #ff9640);
+.upgrade-card.rarity-legendary {
+  border-color: rgba(255, 209, 59, 0.78);
+  box-shadow: 0 0 30px rgba(255, 209, 59, 0.3);
 }
 
 .seq-cell.playhead {

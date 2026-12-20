@@ -7,7 +7,9 @@
     "dev": "vite --port 8765",
     "check": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --port 8765"
+    "preview": "vite preview --port 8765",
+    "sim:baseline": "node sim/run.mjs sim/balanceSim.ts baseline",
+    "sim:optimize": "node sim/run.mjs sim/optimize.ts"
   },
   "dependencies": {
     "lit-html": "^3.3.0"

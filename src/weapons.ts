@@ -7,6 +7,8 @@ import type {
   CellValue,
   EmergentGrooveLabel,
   GrooveState,
+  RarityDef,
+  RarityId,
   TrackMap,
   TrackState,
   WeaponDef,
@@ -35,14 +37,14 @@ export const WEAPON_DEFS: Record<WeaponId, WeaponDef> = {
     shortName: 'KICK',
     mobileName: 'KCK',
     color: '#ff5a36',
-    role: 'Light Rear Cushion (0 DMG)',
+    role: 'Energy-Budget 300° Rear Push (0 DMG)',
     description:
-      'Pure 0-damage rear bass cushion: modest pushback in the back 60°, half pushback on the flanking 60° rear wings, and strictly 0 pushback in front.',
+      'Pure 0-DMG shared energy pushback across 300° (back-60° strongest, side-back 2nd, front-side 3rd, front-60° none): blasts a lone flanker far away, or divides force evenly across a crowd!',
     unlockSteps: [0],
     everyBar: 1,
     baseDamage: 0,
-    baseRadius: 136,
-    knockback: 96
+    baseRadius: 152,
+    knockback: 265
   },
   snare: {
     id: 'snare',
@@ -55,15 +57,15 @@ export const WEAPON_DEFS: Record<WeaponId, WeaponDef> = {
       'Snare (1×): piercing cyan bolt. Ghost (g): wider, softer lower-damage pulse orb. Rimshot (◆): shattered snare bolt bursting into a tight cyan-white shrapnel spray!',
     unlockSteps: [2, 6],
     everyBar: 1,
-    baseDamage: 35,
+    baseDamage: 44,
     projectileSpeed: 660,
     pierce: Infinity,
-    ghostDamage: 15,
+    ghostDamage: 19,
     ghostRadius: 13.5,
     ghostSpeed: 430,
     ghostPierce: Infinity,
     rimPelletCount: 5,
-    rimPelletDamage: 12,
+    rimPelletDamage: 14,
     rimSpeed: 760,
     rimSpread: 0.24,
     rimLife: 0.78
@@ -77,15 +79,15 @@ export const WEAPON_DEFS: Record<WeaponId, WeaponDef> = {
     quadState: true,
     role: 'Concentric Rings (d & 2d · 0 Pushback)',
     description:
-      'Concentric short-range rings (d & 2d, no freezing/pushback): Closed (·) pulses a crisp damage ring at d; Open (○) sprays 360° diffuse shrapnel from 0 to 2d; Pedal (✕) sprays diffuse shrapnel from d to 2d; closing a ringing Open hat contracts 2d → d!',
+      'Concentric short-range rings (d & 2d, no freezing/pushback): Closed (·) pulses a crisp damage ring at d; Open (○) sprays light 360° diffuse shrapnel from 0 to 2d; Pedal (✕) sprays diffuse shrapnel from d to 2d; closing a ringing Open hat contracts 2d → d!',
     unlockSteps: [0, 2, 4, 6],
     everyBar: 1,
-    baseDamage: 11,
+    baseDamage: 8.5,
     shardCount: 12,
     openShardCount: 12,
     openRadius: 156,
     clampRadius: 78,
-    clampDamage: 22,
+    clampDamage: 23,
     clampRootDuration: 0,
     projectileSpeed: 480
   },
@@ -95,12 +97,12 @@ export const WEAPON_DEFS: Record<WeaponId, WeaponDef> = {
     shortName: 'RIDE',
     mobileName: 'RDE',
     color: '#7be8ff',
-    role: 'Wide Frost Bow · Tight Focus Bell',
+    role: 'Wide Frost Bow · Tight Focus Bell · +25% On-Beat Tap',
     description:
-      'Bow (·): wide icy crystal fan that chills whole crowds. Bell (▲): tight, focused crystal lance cluster that converges to rapidly Freeze priority targets!',
+      'Bow (·): wide icy crystal fan that chills crowds. Bell (▲): tight crystal lance cluster that rapidly stacks Freeze. Tap on beat for +25% bonus damage!',
     unlockSteps: [0, 2, 4, 6],
     everyBar: 1,
-    baseDamage: 16,
+    baseDamage: 14,
     projectileSpeed: 520,
     dartCount: 3,
     bowSpread: 0.3,
@@ -116,11 +118,12 @@ export const WEAPON_DEFS: Record<WeaponId, WeaponDef> = {
     shortName: 'CRASH',
     mobileName: 'CRS',
     color: '#ffd13b',
-    role: 'Wide Melee Cleave',
-    description: 'Massive sweeping golden cymbal cleave slashing a wide arc right in front of you.',
+    role: 'Stretchable Melee Arc · +25% On-Beat Tap',
+    description:
+      'Sweeping golden cymbal cleave. Tap on beat to stretch/shrink its reach (constant integral damage: closer = wider & heavier, farther = narrower & longer) + +25% timed bonus!',
     unlockSteps: [0],
     everyBar: 2,
-    baseDamage: 74,
+    baseDamage: 72,
     baseRange: 165,
     arcRadians: Math.PI * 1.05
   },
@@ -130,13 +133,13 @@ export const WEAPON_DEFS: Record<WeaponId, WeaponDef> = {
     shortName: 'CHINA',
     mobileName: 'CHN',
     color: '#ff6e24',
-    role: 'Depth-Peaking Flame Arc (Burn)',
+    role: 'Tap-Depth Flame Arc (Burn) · +25% On-Beat Tap',
     description:
-      'Launches a roaring flame arc that swells to maximum width right at your aim reticle depth, then recedes while igniting crowds with Burn DoT!',
+      'Traveling flame arc that swells to peak width & ignites Burn DoT. Tap on beat to place the peak right at your click depth + +25% timed bonus!',
     unlockSteps: [4],
     everyBar: 2,
-    baseDamage: 32,
-    burnDps: 22,
+    baseDamage: 24,
+    burnDps: 16,
     burnDuration: 3.2,
     waveSpeed: 370,
     waveWidth: 142,
@@ -148,14 +151,14 @@ export const WEAPON_DEFS: Record<WeaponId, WeaponDef> = {
     shortName: 'SPLASH',
     mobileName: 'SPL',
     color: '#ff66cc',
-    role: '1-Beat Aim-Depth Grenade',
+    role: 'Tap-Placed Beat Blast · +25% On-Beat Tap',
     description:
-      'Lobbed 1 beat early straight to your aim reticle depth — DETONATES in a huge AoE blast on the exact Splash beat!',
+      'Telegraphs 1 beat early and detonates ON the Splash beat! Tap on the Splash beat to snap & detonate right at your cursor with +25% timed bonus damage!',
     unlockSteps: [3, 7],
     everyBar: 1,
-    baseDamage: 58,
-    blastRadius: 112,
-    throwRange: 175
+    baseDamage: 40,
+    blastRadius: 110,
+    throwRange: 165
   },
   hitom: {
     id: 'hitom',
@@ -204,6 +207,56 @@ export const WEAPON_DEFS: Record<WeaponId, WeaponDef> = {
     bounces: 3,
     knockback: 265,
     quakeKnockback: 185
+  }
+};
+
+export const RARITY_ORDER: readonly RarityId[] = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+
+export const RARITY_TIERS: Record<RarityId, RarityDef> = {
+  common: {
+    id: 'common',
+    rank: 1,
+    label: 'COMMON',
+    shortLabel: '★ COMMON',
+    color: '#e6edf7',
+    hpMult: 1.0,
+    dmgBoost: 0.14
+  },
+  uncommon: {
+    id: 'uncommon',
+    rank: 2,
+    label: 'UNCOMMON',
+    shortLabel: '★ UNCOMMON',
+    color: '#4dff91',
+    hpMult: 1.24,
+    dmgBoost: 0.24
+  },
+  rare: {
+    id: 'rare',
+    rank: 3,
+    label: 'RARE',
+    shortLabel: '★ RARE',
+    color: '#38b6ff',
+    hpMult: 1.52,
+    dmgBoost: 0.36
+  },
+  epic: {
+    id: 'epic',
+    rank: 4,
+    label: 'EPIC',
+    shortLabel: '★ EPIC',
+    color: '#c06cff',
+    hpMult: 1.85,
+    dmgBoost: 0.5
+  },
+  legendary: {
+    id: 'legendary',
+    rank: 5,
+    label: 'LEGENDARY',
+    shortLabel: '★ LEGENDARY',
+    color: '#ffd13b',
+    hpMult: 2.25,
+    dmgBoost: 0.72
   }
 };
 
@@ -263,11 +316,11 @@ export function isBarSpecificCell(track: TrackState, bar: number, step: number):
   return false;
 }
 
-export function createInitialLoadout(): TrackMap {
+export function createInitialLoadout(startEmpty = false): TrackMap {
   const tracks = {} as TrackMap;
   for (const id of WEAPON_ORDER) {
     const bars = createEmptyBars();
-    const unlocked = id === 'snare';
+    const unlocked = !startEmpty && id === 'snare';
     if (unlocked) {
       for (let b = 0; b < BARS_PER_PHRASE; b++) {
         bars[b][0] = '1';
@@ -278,6 +331,7 @@ export function createInitialLoadout(): TrackMap {
       unlocked,
       muted: false,
       level: 1,
+      damageBonus: 0,
       rimUnlocked: false,
       bars
     };

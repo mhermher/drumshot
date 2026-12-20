@@ -213,13 +213,13 @@ export function renderHomeHub(container: HTMLElement, props: HomeHubProps): void
 
   // Compact 8-card legend grouping the 3 Toms cleanly while sourcing colors/roles from WEAPON_DEFS
   const legendEntries: Array<{ color: string; title: string; subtitle: string }> = [
-    { color: WEAPON_DEFS.snare.color, title: 'Snare (1× · g · ◆)', subtitle: 'Bolt · Wide Ghost Pulse · Rimshot Spray' },
-    { color: WEAPON_DEFS.kick.color, title: WEAPON_DEFS.kick.name, subtitle: '0-DMG rear-only pushback cone' },
-    { color: WEAPON_DEFS.hihat.color, title: 'Hi-Hat (· / ○ / ✕)', subtitle: 'Ring at d · Open 0→2d · Pedal d→2d · Clamp 2d→d' },
-    { color: WEAPON_DEFS.ride.color, title: 'Ride (Bow · Bell ▲)', subtitle: 'Wide frost fan · Tight focus bell' },
-    { color: WEAPON_DEFS.crash.color, title: WEAPON_DEFS.crash.name, subtitle: WEAPON_DEFS.crash.role },
-    { color: WEAPON_DEFS.china.color, title: 'China Flame Arc', subtitle: 'Peaks at aim depth & burns' },
-    { color: WEAPON_DEFS.splash.color, title: WEAPON_DEFS.splash.name, subtitle: '1-beat lob straight to aim depth' },
+    { color: WEAPON_DEFS.snare.color, title: 'Snare (1× · g · ◆)', subtitle: 'Piercing bolt · Wide Ghost · Rimshot spray' },
+    { color: WEAPON_DEFS.kick.color, title: WEAPON_DEFS.kick.name, subtitle: 'Energy-budget 300° rear push (0 front)' },
+    { color: WEAPON_DEFS.hihat.color, title: 'Hi-Hat (· / ○ / ✕)', subtitle: 'Ring at d · Open 0→2d · Pedal d→2d' },
+    { color: WEAPON_DEFS.ride.color, title: 'Ride (Bow · Bell ▲)', subtitle: 'Frost fan/lance · Tap on beat +25%' },
+    { color: WEAPON_DEFS.crash.color, title: WEAPON_DEFS.crash.name, subtitle: 'Tap on beat to stretch arc + +25%' },
+    { color: WEAPON_DEFS.china.color, title: 'China Flame Arc', subtitle: 'Tap on beat for peak depth + +25%' },
+    { color: WEAPON_DEFS.splash.color, title: WEAPON_DEFS.splash.name, subtitle: 'Tap on beat to place blast + +25%' },
     { color: WEAPON_DEFS.hitom.color, title: 'High / Mid / Floor Toms', subtitle: 'Fast · Splitting · Quake ricochets' }
   ];
 
@@ -252,7 +252,7 @@ export function renderHomeHub(container: HTMLElement, props: HomeHubProps): void
         </div>
 
         <div class="modal-actions home-primary-actions">
-          <button id="btn-start" class="primary-btn" @click=${props.onStartRun}>▶ Play Run (Beat 0)</button>
+          <button id="btn-start" class="primary-btn" @click=${props.onStartRun}>▶ Play Run (Draft Starter)</button>
           <button id="btn-start-sandbox" class="secondary-btn" @click=${props.onStartSandbox}>
             Beat Lab (Full Kit)
           </button>
@@ -278,10 +278,10 @@ export function renderHomeHub(container: HTMLElement, props: HomeHubProps): void
           ? html`
               <div class="home-tab-panel">
                 <p class="lead">
-                  Start from Beat 0 with a single directed <strong>Snare Shot</strong> on Beat 1. Aim direction
-                  <em>and depth</em> with your mouse (or last touch) to place Splash Grenades &amp; China Flame peaks,
-                  and hunt staggered <strong class="gold-text">★ BONUS</strong> enemies to build your groove from
-                  scratch.
+                  Draft a <strong>3-element starter kit</strong> before Wave 1, aim with mouse/touch, and
+                  <strong>click/tap on Cymbal beats</strong> to place Splash, China &amp; stretched Crash arcs for
+                  <strong class="gold-text">+25% damage</strong>. Shoot down expiring
+                  <strong>White → Green → Blue → Purple → Gold</strong> Bonus Orbiters to evolve your groove!
                 </p>
 
                 <div class="legend-grid">
@@ -296,9 +296,9 @@ export function renderHomeHub(container: HTMLElement, props: HomeHubProps): void
                 </div>
 
                 <div class="controls-hint">
-                  <span><kbd>WASD</kbd> / Touch Pad: Move</span>
-                  <span><strong>Mouse / Last Touch</strong>: Aim Angle &amp; Depth</span>
-                  <span><strong class="gold-text">★ BONUS</strong> Enemies: Win Upgrades</span>
+                  <span><strong>Mouse / Touch Anywhere</strong>: 360° Aim</span>
+                  <span><strong>Click / Tap on Cymbal Beat</strong>: Place Depth + +25% DMG</span>
+                  <span><strong>Rarity Orbiters</strong>: White → Green → Blue → Purple → Gold</span>
                 </div>
               </div>
             `
@@ -364,9 +364,12 @@ function cellShortLabel(val: CellValue | undefined, fallback: string): string {
 }
 
 export interface UpgradeModalProps {
-  categoryLabel: string | null;
-  categoryName: string | null;
-  categoryColor: string | null;
+  isStarterDraft: boolean;
+  starterRollNumber: number;
+  starterRollTotal: number;
+  rarityLabel: string | null;
+  rarityName: string | null;
+  rarityColor: string | null;
   choices: UpgradeCard[];
   tracks: TrackMap;
   freestyleCard: UpgradeCard | null;
@@ -383,23 +386,19 @@ export function renderUpgradeModal(container: HTMLElement, props: UpgradeModalPr
   render(
     html`
       <div class="modal levelup-modal">
-        <div class="eyebrow gold-text">★ BONUS ORBITER DOWN — ADD A LAYER</div>
-        <h2>
-          ${props.categoryLabel && props.categoryColor
-            ? html`<span style=${`color:${props.categoryColor}`}>${props.categoryLabel}</span> — Pick Your
-                ${props.categoryName} Upgrade`
-            : 'Shape Your Beat From Scratch'}
-        </h2>
-
-        <div id="bonus-timeout-wrap" class="bonus-timeout-wrap">
-          <div class="bonus-timeout-hdr">
-            <span>GROOVE STAYS LIVE • AUTO-PICKS AFTER 4 BARS</span>
-            <strong id="bonus-timeout-text">4 BARS LEFT</strong>
-          </div>
-          <div class="bonus-timeout-track">
-            <div id="bonus-timeout-fill" class="bonus-timeout-fill" style="width: 100%"></div>
-          </div>
+        <div class="eyebrow" style=${`color:${props.rarityColor ?? '#ffe047'}`}>
+          ${props.isStarterDraft
+            ? `STARTER BEAT DRAFT • ROLL ${props.starterRollNumber} OF ${props.starterRollTotal}`
+            : '★ BONUS ORBITER DOWN — GROOVE STAYS LIVE'}
         </div>
+        <h2>
+          ${props.isStarterDraft
+            ? `Build Your Starter Kit (${props.starterRollNumber}/${props.starterRollTotal})`
+            : props.rarityLabel && props.rarityColor
+              ? html`<span style=${`color:${props.rarityColor}`}>${props.rarityLabel}</span> — Pick Your
+                  ${props.rarityName} Upgrade`
+              : 'Shape Your Beat'}
+        </h2>
 
         ${!freestyleCard
           ? html`
@@ -410,7 +409,7 @@ export function renderUpgradeModal(container: HTMLElement, props: UpgradeModalPr
                   const previewCells = card.previewCells ?? {};
                   return html`
                     <button
-                      class="upgrade-card"
+                      class="upgrade-card rarity-${card.rarity}"
                       style=${`--accent:${card.color}`}
                       @click=${() => props.onSelectCard(card)}
                     >

@@ -9,9 +9,9 @@ const DEMO_WEAPONS: readonly DemoWeaponSpec[] = [
   {
     id: 'kick',
     name: 'Bass Kick',
-    tag: '0-DMG LIGHT REAR CUSHION',
+    tag: 'ENERGY-BUDGET 300° PUSH',
     color: '#ff5a36',
-    desc: 'Pure 0-damage light rear cushion: modest pushback in the back 60°, half pushback on the flanking 60° rear wings, and STRICTLY ZERO pushback in front!',
+    desc: '0-DMG shared energy pushback across 300° (back-60° strongest, side-back 2nd, front-side 3rd, front-60° none): blasts a lone enemy far away, or splits energy across crowds!',
     soloSteps: [0, 4]
   },
   {
@@ -100,25 +100,25 @@ const DEMO_WEAPONS: readonly DemoWeaponSpec[] = [
   {
     id: 'china',
     name: 'China Flame Arc',
-    tag: 'DEPTH-PEAK ARC + BURN',
+    tag: 'TAP DEPTH + +25% BURN',
     color: '#ff6e24',
-    desc: 'Launches a roaring flame crescent that SWELLS to maximum arc width right at your aim reticle depth, then recedes while igniting crowds with Burn DoT!',
+    desc: 'Traveling flame crescent that swells to peak width & ignites Burn DoT. Tap ON beat to place its peak right at your click depth + +25% damage (defaults to 165px if untimed)!',
     soloSteps: [0, 4]
   },
   {
     id: 'splash',
     name: 'Splash Grenade',
-    tag: 'AIM-DEPTH GRENADE',
+    tag: 'TAP ON BEAT + +25%',
     color: '#ff66cc',
-    desc: 'Lobbed 1 beat EARLY straight to your aim reticle depth with a pulsing countdown ring — DETONATES in an AoE blast ON THE EXACT SPLASH BEAT!',
+    desc: 'Telegraphs 1 beat early and explodes ON the Splash beat! Tap ON the Splash beat to snap & detonate right at your click spot for +25% bonus damage!',
     soloSteps: [3, 7]
   },
   {
     id: 'crash',
     name: 'Crash Cymbal',
-    tag: 'MELEE CLEAVE',
+    tag: 'STRETCH ARC + +25%',
     color: '#ffd13b',
-    desc: 'Massive sweeping golden melee cymbal slash with heavy cleave damage & shove.',
+    desc: 'Sweeping melee cleave! Tap ON beat to stretch/shrink reach (constant integral damage: closer = wider & heavier, farther = longer & narrower) + +25% timed bonus!',
     soloSteps: [0]
   },
   {
@@ -325,7 +325,7 @@ export class WeaponDemoLab {
 
   mouse = { x: 0, y: 0, active: false };
   aimAngle = -0.3;
-  aimDistance = 175;
+  pendingTap: { perfTime: number; x: number; y: number; angle: number; depth: number; used: boolean } | null = null;
 
   enemies: DemoEnemy[] = [];
   projectiles: DemoProjectile[] = [];
@@ -383,32 +383,64 @@ export class WeaponDemoLab {
 
   private _bindEvents(): void {
     window.addEventListener('resize', () => this._resize());
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      const ro = new ResizeObserver(() => this._resize());
+      ro.observe(this.canvas.parentElement);
+    }
 
     const updatePointerAim = (clientX: number, clientY: number) => {
       const r = this.canvas.getBoundingClientRect();
-      this.mouse.x = clientX - r.left;
-      this.mouse.y = clientY - r.top;
+      this.mouse.x = r.width > 0 ? ((clientX - r.left) / r.width) * this.width : this.width / 2;
+      this.mouse.y = r.height > 0 ? ((clientY - r.top) / r.height) * this.height : this.height / 2;
       this.mouse.active = true;
       const dx = this.mouse.x - this.width / 2;
       const dy = this.mouse.y - this.height / 2;
       const dist = Math.hypot(dx, dy);
       if (dist > 4) {
         this.aimAngle = Math.atan2(dy, dx);
-        const maxDepth = Math.min(340, Math.max(185, Math.min(this.width, this.height) * 0.44));
-        this.aimDistance = Math.max(68, Math.min(maxDepth, dist));
       }
+      const maxDepth = Math.min(340, Math.max(195, Math.min(this.width, this.height) * 0.45));
+      return {
+        angle: dist > 4 ? Math.atan2(dy, dx) : this.aimAngle,
+        depth: Math.max(72, Math.min(maxDepth, dist || 165))
+      };
     };
 
-    this.canvas.addEventListener('mousemove', (e) => {
+    window.addEventListener('mousemove', (e) => {
       updatePointerAim(e.clientX, e.clientY);
     });
 
     this.canvas.addEventListener('pointerdown', (e) => {
       this._ensureAudioStarted();
-      updatePointerAim(e.clientX, e.clientY);
+      const { angle, depth } = updatePointerAim(e.clientX, e.clientY);
+      const tapX = Math.cos(angle) * depth;
+      const tapY = Math.sin(angle) * depth;
 
+      const isCymbalSolo =
+        this.mode === 'phrase' ||
+        this.selectedWeapon === 'crash' ||
+        this.selectedWeapon === 'china' ||
+        this.selectedWeapon === 'splash' ||
+        this.selectedWeapon === 'ride' ||
+        this.selectedWeapon === 'ride_bell';
+
+      if (isCymbalSolo && this.isPlaying) {
+        // Buffer timed on-beat cymbal tap so user can practice timing clicks on the beat!
+        this.pendingTap = { perfTime: performance.now(), x: tapX, y: tapY, angle, depth, used: false };
+        this.floatingTexts.push({
+          x: tapX,
+          y: tapY - 10,
+          text: '◎',
+          color: 'rgba(255, 224, 102, 0.85)',
+          life: 0.2,
+          maxLife: 0.2
+        });
+        return;
+      }
+
+      this.pendingTap = { perfTime: performance.now(), x: tapX, y: tapY, angle, depth, used: false };
       if (this.selectedWeapon === 'splash') {
-        this._lobSplashGrenade(this.audio.getStepDuration(0) * 2);
+        this._detonateReadyGrenades();
       } else if (this.selectedWeapon === 'hihat_open') {
         this.audio.previewHit('hihat', 0.98, 'open');
         this._fireDemoWeapon('hihat', 'open');
@@ -618,8 +650,15 @@ export class WeaponDemoLab {
     return { main, sub };
   }
 
+  private _consumeDemoTap(): { x: number; y: number; angle: number; depth: number } | null {
+    if (!this.pendingTap || this.pendingTap.used) return null;
+    if (performance.now() - this.pendingTap.perfTime > 220) return null;
+    this.pendingTap.used = true;
+    return this.pendingTap;
+  }
+
   private _lobSplashGrenade(travelTime: number): void {
-    const targetDist = this.aimDistance || 175;
+    const targetDist = 165;
     this.grenades.push({
       startX: 0,
       startY: 0,
@@ -629,34 +668,48 @@ export class WeaponDemoLab {
       y: 0,
       elapsed: 0,
       duration: Math.max(0.28, travelTime),
-      blastRadius: 112,
+      blastRadius: 110,
       color: '#ff66cc'
     });
   }
 
   private _detonateReadyGrenades(): void {
+    const tap = this._consumeDemoTap();
     let boomed = false;
     for (let i = this.grenades.length - 1; i >= 0; i--) {
       const g = this.grenades[i];
       if (g.elapsed >= g.duration * 0.5) {
-        this._explodeGrenade(g);
+        if (tap) {
+          this.ricochetBeams.push({ x1: g.x, y1: g.y, x2: tap.x, y2: tap.y, color: '#ffe066', life: 0.24, maxLife: 0.24 });
+          g.targetX = tap.x;
+          g.targetY = tap.y;
+          g.color = '#ffe066';
+        }
+        this._explodeGrenade(g, Boolean(tap));
         this.grenades.splice(i, 1);
         boomed = true;
       }
     }
     if (!boomed && this.mode === 'solo') {
-      const targetDist = this.aimDistance || 175;
-      this._explodeGrenade({
-        targetX: Math.cos(this.aimAngle) * targetDist,
-        targetY: Math.sin(this.aimAngle) * targetDist,
-        blastRadius: 112,
-        color: '#ff66cc'
-      });
+      const targetX = tap ? tap.x : Math.cos(this.aimAngle) * 165;
+      const targetY = tap ? tap.y : Math.sin(this.aimAngle) * 165;
+      this._explodeGrenade(
+        {
+          targetX,
+          targetY,
+          blastRadius: 110,
+          color: tap ? '#ffe066' : '#ff66cc'
+        },
+        Boolean(tap)
+      );
     }
   }
 
-  private _explodeGrenade(g: Pick<DemoGrenade, 'targetX' | 'targetY' | 'blastRadius' | 'color'>): void {
-    this.screenShake = Math.max(this.screenShake, 7);
+  private _explodeGrenade(
+    g: Pick<DemoGrenade, 'targetX' | 'targetY' | 'blastRadius' | 'color'>,
+    isTimed = false
+  ): void {
+    this.screenShake = Math.max(this.screenShake, isTimed ? 7.6 : 6.4);
     this.shockwaves.push({
       x: g.targetX,
       y: g.targetY,
@@ -685,16 +738,16 @@ export class WeaponDemoLab {
       const dy = e.y - g.targetY;
       const d = Math.hypot(dx, dy);
       if (d <= g.blastRadius + e.radius) {
-        this._hitEnemy(e, 58, g.color);
-        e.kbX += (dx / (d || 1)) * 95;
-        e.kbY += (dy / (d || 1)) * 95;
+        this._hitEnemy(e, isTimed ? 68 : 54, g.color);
+        e.kbX += (dx / (d || 1)) * 85;
+        e.kbY += (dy / (d || 1)) * 85;
       }
     }
     this.floatingTexts.push({
       x: g.targetX,
       y: g.targetY - 22,
-      text: 'BOOM!',
-      color: '#ff9be0',
+      text: isTimed ? 'SPLASH +25%!' : 'BOOM!',
+      color: isTimed ? '#ffe066' : '#ff9be0',
       life: 0.52,
       maxLife: 0.52
     });
@@ -765,9 +818,9 @@ export class WeaponDemoLab {
 
     if (type === 'kick') {
       this.kickFlash = 1.0;
-      this.screenShake = Math.max(this.screenShake, 3.4);
-      const radius = 136;
-      const kb = 96;
+      this.screenShake = Math.max(this.screenShake, 3.6);
+      const radius = 152;
+      const totalEnergy = 235;
       const aimX = Math.cos(this.aimAngle);
       const aimY = Math.sin(this.aimAngle);
       const rearAngle = this.aimAngle + Math.PI;
@@ -783,17 +836,29 @@ export class WeaponDemoLab {
           rearAngle
         });
       }
-      const COS_CORE = Math.cos(Math.PI / 6);
+      // 4-tier 300° directional weights: Back 60° (1.0), Side-back 60°s (0.65), Front-side 60°s (0.32), Front 60° (0.0)
+      const COS_BACK = Math.cos(Math.PI / 6); // +0.866
+      const COS_FRONT_CUTOFF = -Math.cos(Math.PI / 6); // -0.866
+      const targets: Array<{ e: DemoEnemy; nx: number; ny: number; weight: number }> = [];
+      let totalWeight = 0;
       for (const e of this.enemies) {
         const dist = Math.hypot(e.x, e.y);
         if (dist < 0.01 || dist > radius + e.radius) continue;
         const nx = e.x / dist;
         const ny = e.y / dist;
         const dotRear = -(nx * aimX + ny * aimY);
-        if (dotRear <= 0.05) continue; // Strictly ZERO pushback in front!
-        const zoneMult = dotRear >= COS_CORE ? 1.0 : 0.5;
-        e.kbX += nx * kb * zoneMult * 0.78;
-        e.kbY += ny * kb * zoneMult * 0.78;
+        if (dotRear <= COS_FRONT_CUTOFF) continue; // Front 60°: strictly ZERO pushback
+        const weight = dotRear >= COS_BACK ? 1.0 : dotRear >= 0 ? 0.65 : 0.32;
+        targets.push({ e, nx, ny, weight });
+        totalWeight += weight;
+      }
+      if (targets.length > 0) {
+        const energyDenom = Math.max(1.0, totalWeight);
+        for (const t of targets) {
+          const impulse = Math.min(260, (totalEnergy * t.weight) / energyDenom);
+          t.e.kbX += t.nx * impulse;
+          t.e.kbY += t.ny * impulse;
+        }
       }
       return;
     }
@@ -837,7 +902,7 @@ export class WeaponDemoLab {
       const spd = 480;
 
       if (variant === 'open') {
-        // Diffuse 360° shrapnel moving 0 → 2d (0 freeze, 0 pushback)
+        // Diffuse 360° shrapnel moving 0 → 2d (toned-down early damage, 0 freeze, 0 pushback)
         const maxLife = Math.max(0.24, (outerR - 14) / spd);
         for (let i = 0; i < 12; i++) {
           const ang = this.aimAngle + (i / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.08;
@@ -848,8 +913,8 @@ export class WeaponDemoLab {
             vx: Math.cos(ang) * spd,
             vy: Math.sin(ang) * spd,
             maxRange: outerR,
-            radius: 3.8,
-            damage: 11,
+            radius: 3.6,
+            damage: 6,
             pierce: 0,
             hitSet: new Set(),
             color: '#a8ffee',
@@ -892,8 +957,8 @@ export class WeaponDemoLab {
             vx: Math.cos(ang) * spd,
             vy: Math.sin(ang) * spd,
             maxRange: outerR,
-            radius: 4.0,
-            damage: 12,
+            radius: 3.8,
+            damage: 7,
             pierce: 0,
             hitSet: new Set(),
             color: '#d6fff8',
@@ -918,7 +983,7 @@ export class WeaponDemoLab {
         for (const e of this.enemies) {
           const dist = Math.hypot(e.x, e.y);
           if (Math.abs(dist - innerR) <= 22 + e.radius) {
-            this._hitEnemy(e, 22, '#a8ffee');
+            this._hitEnemy(e, 16, '#a8ffee');
           }
         }
         if (this.suspendedShards.length > 0) {
@@ -929,77 +994,121 @@ export class WeaponDemoLab {
     }
 
     if (type === 'ride') {
+      const tap = this._consumeDemoTap();
+      const timedMult = tap ? 1.25 : 1.0;
+      const fireAngle = tap ? tap.angle : this.aimAngle;
       const isBell = variant === 'bell';
       const spread = isBell ? 0.065 : 0.3;
       const spd = isBell ? 650 : 520;
-      const dmg = isBell ? 21 : 18;
+      const dmg = (isBell ? 21 : 18) * timedMult;
       for (let i = -1; i <= 1; i++) {
-        const a = this.aimAngle + i * spread;
+        const a = fireAngle + i * spread;
         this.projectiles.push({
           kind: isBell ? 'ride_bell' : 'ride_frost',
           x: Math.cos(a) * 18,
           y: Math.sin(a) * 18,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
-          radius: isBell ? 5.2 : 5.5,
+          radius: (isBell ? 5.2 : 5.5) + (tap ? 0.8 : 0),
           damage: dmg,
           pierce: 1,
           hitSet: new Set(),
-          color: isBell ? '#e2fcff' : '#8cf0ff',
+          color: tap ? '#ffe878' : isBell ? '#e2fcff' : '#8cf0ff',
           life: isBell ? 1.15 : 1.2
+        });
+      }
+      if (tap) {
+        this.floatingTexts.push({
+          x: Math.cos(fireAngle) * 58,
+          y: Math.sin(fireAngle) * 58 - 12,
+          text: isBell ? 'BELL +25%!' : 'RIDE +25%!',
+          color: '#ffe066',
+          life: 0.48,
+          maxLife: 0.48
         });
       }
       return;
     }
 
     if (type === 'china') {
-      this.screenShake = Math.max(this.screenShake, 4.5);
-      const peakDist = this.aimDistance || 175;
+      const tap = this._consumeDemoTap();
+      const timedMult = tap ? 1.25 : 1.0;
+      const fireAngle = tap ? tap.angle : this.aimAngle;
+      this.screenShake = Math.max(this.screenShake, tap ? 6.2 : 4.5);
+      const peakDist = tap ? Math.max(76, Math.min(340, tap.depth)) : 165;
       const startOffset = 24;
       const peakTravel = Math.max(48, peakDist - startOffset);
       const totalTravel = peakTravel + Math.max(120, peakTravel * 0.85);
       const maxHalfWidth = 71;
       const life = totalTravel / 370;
       this.crescentWaves.push({
-        x: Math.cos(this.aimAngle) * startOffset,
-        y: Math.sin(this.aimAngle) * startOffset,
-        vx: Math.cos(this.aimAngle) * 370,
-        vy: Math.sin(this.aimAngle) * 370,
-        angle: this.aimAngle,
+        x: Math.cos(fireAngle) * startOffset,
+        y: Math.sin(fireAngle) * startOffset,
+        vx: Math.cos(fireAngle) * 370,
+        vy: Math.sin(fireAngle) * 370,
+        angle: fireAngle,
         traveled: 0,
         peakTravel,
         totalTravel,
         maxHalfWidth,
         halfWidth: maxHalfWidth * 0.32,
         bloom: 0,
-        damage: 32,
-        burnDps: 24,
+        damage: 32 * timedMult,
+        burnDps: 24 * timedMult,
         burnDuration: 3.2,
-        color: '#ff6e24',
+        color: tap ? '#ffe066' : '#ff6e24',
         hitSet: new Set(),
         emberTimer: 0,
         life,
         maxLife: life
       });
+      if (tap) {
+        this.floatingTexts.push({
+          x: tap.x,
+          y: tap.y - 18,
+          text: 'CHINA +25%!',
+          color: '#ffe066',
+          life: 0.5,
+          maxLife: 0.5
+        });
+      }
       return;
     }
 
     if (type === 'crash') {
-      const range = 165;
-      const arc = Math.PI * 1.1;
-      this.screenShake = Math.max(this.screenShake, 6);
-      this.slashes.push({ angle: this.aimAngle, arc, range, life: 0.3, maxLife: 0.3 });
+      const tap = this._consumeDemoTap();
+      const timedMult = tap ? 1.25 : 1.0;
+      const fireAngle = tap ? tap.angle : this.aimAngle;
+      const baseRange = 165;
+      const baseArc = Math.PI * 1.05;
+      const range = tap ? Math.max(92, Math.min(315, tap.depth)) : baseRange;
+      // Keep sector integral damage (dmg * R² * arc) approximately constant as reach stretches!
+      const arc = Math.max(0.42, Math.min(Math.PI * 1.55, baseArc * (baseRange / range)));
+      const integralMult = Math.max(0.42, Math.min(1.85, (baseRange * baseRange * baseArc) / (range * range * arc)));
+      const hitDmg = 68 * integralMult * timedMult;
+      this.screenShake = Math.max(this.screenShake, tap ? 7.4 : 5.8);
+      this.slashes.push({ angle: fireAngle, arc, range, life: 0.3, maxLife: 0.3 });
       for (const e of this.enemies) {
         const dist = Math.hypot(e.x, e.y);
         if (dist > range + e.radius) continue;
-        let diff = Math.atan2(e.y, e.x) - this.aimAngle;
+        let diff = Math.atan2(e.y, e.x) - fireAngle;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         if (Math.abs(diff) <= arc * 0.55) {
-          this._hitEnemy(e, 68, '#ffd13b');
+          this._hitEnemy(e, hitDmg, tap ? '#ffe878' : '#ffd13b');
           e.kbX += (e.x / (dist || 1)) * 95;
           e.kbY += (e.y / (dist || 1)) * 95;
         }
+      }
+      if (tap) {
+        this.floatingTexts.push({
+          x: Math.cos(fireAngle) * Math.min(range * 0.72, 190),
+          y: Math.sin(fireAngle) * Math.min(range * 0.72, 190) - 18,
+          text: 'CRASH +25%!',
+          color: '#ffe066',
+          life: 0.52,
+          maxLife: 0.52
+        });
       }
       return;
     }
@@ -1513,19 +1622,46 @@ export class WeaponDemoLab {
       ctx.save();
       if (sw.rearAngle !== undefined) {
         const ra = sw.rearAngle;
-        const coreHalf = Math.PI / 6;
-        const wingHalf = Math.PI / 2;
+        const backHalf = Math.PI / 6; // Back 60° (strongest)
+        const sideBackHalf = Math.PI / 2; // Side-back 60°s (2nd)
+        const frontSideHalf = (5 * Math.PI) / 6; // Front-side 60°s (3rd — leaves Front 60° open!)
 
         if (sw.thick) {
           const inner = Math.max(0, sw.radius - 32);
-          const wingGrad = ctx.createRadialGradient(sw.x, sw.y, inner, sw.x, sw.y, sw.radius);
-          wingGrad.addColorStop(0, 'rgba(255, 90, 54, 0)');
-          wingGrad.addColorStop(0.75, `rgba(255, 90, 54, ${sw.alpha * 0.2})`);
-          wingGrad.addColorStop(1, `rgba(255, 130, 80, ${sw.alpha * 0.42})`);
+
+          // Tier 3: Front-Side 60° wings (subtle amber)
+          const outerGrad = ctx.createRadialGradient(sw.x, sw.y, inner, sw.x, sw.y, sw.radius);
+          outerGrad.addColorStop(0, 'rgba(255, 90, 54, 0)');
+          outerGrad.addColorStop(0.75, `rgba(255, 90, 54, ${sw.alpha * 0.09})`);
+          outerGrad.addColorStop(1, `rgba(255, 130, 80, ${sw.alpha * 0.22})`);
 
           for (const [a0, a1] of [
-            [ra - wingHalf, ra - coreHalf],
-            [ra + coreHalf, ra + wingHalf]
+            [ra - frontSideHalf, ra - sideBackHalf],
+            [ra + sideBackHalf, ra + frontSideHalf]
+          ]) {
+            ctx.beginPath();
+            ctx.moveTo(sw.x, sw.y);
+            ctx.arc(sw.x, sw.y, sw.radius, a0, a1);
+            ctx.closePath();
+            ctx.fillStyle = outerGrad;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(sw.x, sw.y, sw.radius, a0, a1);
+            ctx.strokeStyle = `rgba(255, 120, 72, ${sw.alpha * 0.32})`;
+            ctx.lineWidth = 1.8 * sw.alpha + 0.8;
+            ctx.stroke();
+          }
+
+          // Tier 2: Side-Back 60° wings (medium orange)
+          const wingGrad = ctx.createRadialGradient(sw.x, sw.y, inner, sw.x, sw.y, sw.radius);
+          wingGrad.addColorStop(0, 'rgba(255, 90, 54, 0)');
+          wingGrad.addColorStop(0.72, `rgba(255, 90, 54, ${sw.alpha * 0.24})`);
+          wingGrad.addColorStop(1, `rgba(255, 145, 90, ${sw.alpha * 0.52})`);
+
+          for (const [a0, a1] of [
+            [ra - sideBackHalf, ra - backHalf],
+            [ra + backHalf, ra + sideBackHalf]
           ]) {
             ctx.beginPath();
             ctx.moveTo(sw.x, sw.y);
@@ -1536,25 +1672,26 @@ export class WeaponDemoLab {
 
             ctx.beginPath();
             ctx.arc(sw.x, sw.y, sw.radius, a0, a1);
-            ctx.strokeStyle = `rgba(255, 120, 72, ${sw.alpha * 0.58})`;
-            ctx.lineWidth = 3 * sw.alpha + 1.2;
+            ctx.strokeStyle = `rgba(255, 135, 82, ${sw.alpha * 0.65})`;
+            ctx.lineWidth = 3.4 * sw.alpha + 1.4;
             ctx.stroke();
           }
 
+          // Tier 1: Center Back 60° core (strongest white-orange)
           const coreGrad = ctx.createRadialGradient(sw.x, sw.y, inner, sw.x, sw.y, sw.radius);
           coreGrad.addColorStop(0, 'rgba(255, 90, 54, 0)');
-          coreGrad.addColorStop(0.65, `rgba(255, 115, 55, ${sw.alpha * 0.52})`);
+          coreGrad.addColorStop(0.65, `rgba(255, 115, 55, ${sw.alpha * 0.56})`);
           coreGrad.addColorStop(1, `rgba(255, 245, 225, ${sw.alpha * 0.96})`);
 
           ctx.beginPath();
           ctx.moveTo(sw.x, sw.y);
-          ctx.arc(sw.x, sw.y, sw.radius, ra - coreHalf, ra + coreHalf);
+          ctx.arc(sw.x, sw.y, sw.radius, ra - backHalf, ra + backHalf);
           ctx.closePath();
           ctx.fillStyle = coreGrad;
           ctx.fill();
 
           ctx.beginPath();
-          ctx.arc(sw.x, sw.y, sw.radius, ra - coreHalf, ra + coreHalf);
+          ctx.arc(sw.x, sw.y, sw.radius, ra - backHalf, ra + backHalf);
           ctx.strokeStyle = '#ffffff';
           ctx.shadowColor = '#ff6a3d';
           ctx.shadowBlur = 24;
@@ -1563,27 +1700,33 @@ export class WeaponDemoLab {
           ctx.stroke();
 
           ctx.shadowBlur = 0;
-          ctx.strokeStyle = `rgba(255, 220, 175, ${sw.alpha * 0.5})`;
-          ctx.lineWidth = 1.5;
-          for (const edgeAng of [ra - coreHalf, ra + coreHalf]) {
+          ctx.strokeStyle = `rgba(255, 220, 175, ${sw.alpha * 0.45})`;
+          ctx.lineWidth = 1.4;
+          for (const edgeAng of [ra - backHalf, ra + backHalf, ra - sideBackHalf, ra + sideBackHalf]) {
             ctx.beginPath();
             ctx.moveTo(
-              sw.x + Math.cos(edgeAng) * Math.max(16, sw.radius - 26),
-              sw.y + Math.sin(edgeAng) * Math.max(16, sw.radius - 26)
+              sw.x + Math.cos(edgeAng) * Math.max(16, sw.radius - 24),
+              sw.y + Math.sin(edgeAng) * Math.max(16, sw.radius - 24)
             );
             ctx.lineTo(sw.x + Math.cos(edgeAng) * sw.radius, sw.y + Math.sin(edgeAng) * sw.radius);
             ctx.stroke();
           }
         } else {
           ctx.beginPath();
-          ctx.arc(sw.x, sw.y, sw.radius, ra - wingHalf, ra + wingHalf);
-          ctx.strokeStyle = `rgba(255, 95, 50, ${sw.alpha * 0.35})`;
-          ctx.lineWidth = 2;
+          ctx.arc(sw.x, sw.y, sw.radius, ra - frontSideHalf, ra + frontSideHalf);
+          ctx.strokeStyle = `rgba(255, 95, 50, ${sw.alpha * 0.22})`;
+          ctx.lineWidth = 1.6;
           ctx.stroke();
 
           ctx.beginPath();
-          ctx.arc(sw.x, sw.y, sw.radius, ra - coreHalf, ra + coreHalf);
-          ctx.strokeStyle = `rgba(255, 190, 140, ${sw.alpha * 0.85})`;
+          ctx.arc(sw.x, sw.y, sw.radius, ra - sideBackHalf, ra + sideBackHalf);
+          ctx.strokeStyle = `rgba(255, 115, 65, ${sw.alpha * 0.42})`;
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(sw.x, sw.y, sw.radius, ra - backHalf, ra + backHalf);
+          ctx.strokeStyle = `rgba(255, 195, 145, ${sw.alpha * 0.85})`;
           ctx.lineWidth = 4;
           ctx.stroke();
         }
@@ -1956,42 +2099,26 @@ export class WeaponDemoLab {
       ctx.restore();
     }
 
-    // 9. Hero & Aim Depth Sightline + Depth Reticle
-    const aimDist = this.aimDistance || 175;
+    // 9. Hero & Clean Directional Aim Sightline (no persistent hover depth reticle — tap on cymbal beat!)
+    const sightLen = 96;
     ctx.save();
     ctx.rotate(this.aimAngle);
     ctx.beginPath();
     ctx.setLineDash([5, 6]);
     ctx.moveTo(22, 0);
-    ctx.lineTo(Math.max(28, aimDist - 12), 0);
-    ctx.strokeStyle = 'rgba(0, 229, 255, 0.42)';
+    ctx.lineTo(sightLen, 0);
+    ctx.strokeStyle = 'rgba(0, 229, 255, 0.38)';
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const retR = 9.5;
     ctx.beginPath();
-    ctx.arc(aimDist, 0, retR, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(0, 229, 255, 0.8)';
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(aimDist - retR - 4, 0);
-    ctx.lineTo(aimDist - retR + 2, 0);
-    ctx.moveTo(aimDist + retR - 2, 0);
-    ctx.lineTo(aimDist + retR + 4, 0);
-    ctx.moveTo(aimDist, -retR - 4);
-    ctx.lineTo(aimDist, -retR + 2);
-    ctx.moveTo(aimDist, retR - 2);
-    ctx.lineTo(aimDist, retR + 4);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(aimDist, 0, 2.3, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
+    ctx.moveTo(sightLen + 6, 0);
+    ctx.lineTo(sightLen - 5, -5.5);
+    ctx.lineTo(sightLen - 2, 0);
+    ctx.lineTo(sightLen - 5, 5.5);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(0, 229, 255, 0.85)';
     ctx.fill();
     ctx.restore();
 

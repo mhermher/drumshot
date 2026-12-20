@@ -59,7 +59,7 @@ export function mountDemoShell(root: HTMLElement): void {
           <div id="stage-hud">
             <div id="hud-active" class="pill">Testing: Bass Kick</div>
             <div class="pill" style="color: var(--dim)">
-              Move mouse / touch to set aim angle &amp; depth • Click canvas to fire instant test hit
+              Move mouse to aim • Click / Tap ON Cymbal beats (Crash, China, Splash, Ride) to place depth + +25% DMG!
             </div>
           </div>
           <div class="step-strip" id="step-strip">

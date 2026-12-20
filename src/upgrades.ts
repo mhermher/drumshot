@@ -1,10 +1,11 @@
-// Emergent Choose-Your-Own-Adventure Musical Tech Tree
-// 100% Grid-Driven (track.bars[0..3][0..7]) + Step Ratchets + Strict Prerequisite-Gated Fills!
+// DrumShot — Rarity-Tiered Musical Tech Tree (White < Green < Blue < Purple < Gold)
+// 3-Roll Starter Beat Draft + Gradual Rhythm Scaling + Dedicated Damage Upgrades + Gated Fills!
 
 import { BARS_PER_PHRASE, STEPS_PER_BAR } from './audio';
 import type {
   Bar4FillId,
   CellValue,
+  RarityId,
   TrackMap,
   TrackState,
   UpgradeCard,
@@ -12,6 +13,7 @@ import type {
   WeaponId
 } from './types';
 import {
+  RARITY_TIERS,
   WEAPON_DEFS,
   WEAPON_ORDER,
   hasSnareRimshot,
@@ -30,15 +32,6 @@ function shuffle<T>(arr: readonly T[]): T[] {
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
-}
-
-function setPatternAllBars(track: TrackState, patternArr: readonly CellValue[]): void {
-  track.unlocked = true;
-  for (let b = 0; b < BARS_PER_PHRASE; b++) {
-    for (let s = 0; s < STEPS_PER_BAR; s++) {
-      track.bars[b][s] = patternArr[s] ?? null;
-    }
-  }
 }
 
 function addCells(
@@ -63,6 +56,19 @@ function trackHasAny(
     }
   }
   return false;
+}
+
+function makeCard(
+  rarity: RarityId,
+  card: Omit<UpgradeCard, 'rarity' | 'color' | 'badge'> & { badge: string }
+): UpgradeCard {
+  const tier = RARITY_TIERS[rarity];
+  return {
+    ...card,
+    rarity,
+    color: tier.color,
+    badge: `${tier.label} • ${card.badge}`
+  };
 }
 
 export function applyBar4FillPreset(tracks: TrackMap, fillId: Bar4FillId): void {
@@ -169,8 +175,279 @@ export function applyBar4FillPreset(tracks: TrackMap, fillId: Bar4FillId): void 
   }
 }
 
+// ==================== 3-ROLL STARTER BEAT DRAFT ====================
+// Lets the player build a low-level 3-element starter kit before Wave 1 starts!
+export function generateStarterDraftChoices(tracks: TrackMap, rollIndex: number): UpgradeCard[] {
+  if (rollIndex === 0) {
+    // Roll 1: Pick your primary low-level damage voice (all balanced for early orbiter & wave power!)
+    return [
+      makeCard('common', {
+        id: 'starter_snare_2_4',
+        group: 'starter_1',
+        weapon: 'snare',
+        badge: 'STARTER 1/3 • SNARE',
+        title: 'Snare Backbeat (Beats 2 & 4)',
+        subtitle: 'Piercing Directed Snare Bolts on Beats 2 & 4',
+        description: 'Classic 2-and-4 piercing snare bolts slicing cleanly through crowds down your aim line.',
+        previewSteps: [2, 6],
+        apply(game) {
+          addCells(game.tracks.snare, [
+            [2, '1'],
+            [6, '1']
+          ]);
+        }
+      }),
+      makeCard('common', {
+        id: 'starter_snare_3',
+        group: 'starter_1',
+        weapon: 'snare',
+        badge: 'STARTER 1/3 • HALF-TIME',
+        title: 'Half-Time Snare (Beat 3)',
+        subtitle: 'Heavy Piercing Snare Cannon on Beat 3 (+55% DMG)',
+        description: 'Opens Boom-Bap, Trap & Breakdown grooves with one massive high-damage Beat-3 snare bolt.',
+        previewSteps: [4],
+        apply(game) {
+          addCells(game.tracks.snare, [[4, '1']]);
+          game.tracks.snare.damageBonus += 0.55;
+        }
+      }),
+      makeCard('common', {
+        id: 'starter_ride_bow',
+        group: 'starter_1',
+        weapon: 'ride',
+        badge: 'STARTER 1/3 • RIDE BOW',
+        title: 'Frost Ride Bow (Beats 1 & 3)',
+        subtitle: 'Wide Icy Crystal Fans that Chill & Slow Waves',
+        description: 'Starts with frosty Ride Bow fans on 1 & 3 — tap on beat for +25% bonus damage!',
+        previewSteps: [0, 4],
+        apply(game) {
+          addCells(game.tracks.ride, [
+            [0, '1'],
+            [4, '1']
+          ]);
+        }
+      })
+    ];
+  }
+
+  if (rollIndex === 1) {
+    // Roll 2: Pick your low-level rhythm partner (Kick, Closed Hat, or Snare complement)
+    const pool: UpgradeCard[] = [
+      makeCard('common', {
+        id: 'starter_kick_1',
+        group: 'starter_2',
+        weapon: 'kick',
+        badge: 'STARTER 2/3 • BASS KICK',
+        title: 'Bass Kick Pulse (Beat 1)',
+        subtitle: 'Energy-Budget 300° Rear Pushback Cushion on Beat 1',
+        description: 'Concentrates full knockback energy on a lone flanker, or divides it evenly across crowds.',
+        previewSteps: [0],
+        apply(game) {
+          addCells(game.tracks.kick, [[0, '1']]);
+        }
+      }),
+      makeCard('common', {
+        id: 'starter_hat_closed',
+        group: 'starter_2',
+        weapon: 'hihat',
+        badge: 'STARTER 2/3 • CLOSED HAT',
+        title: 'Closed Hi-Hat Ring (Beats 1 & 3)',
+        subtitle: 'Crisp Inner-Ring Damage Pulse at Diameter d',
+        description: 'Short-range glowing ring pulse at d — ready to evolve into 0→2d Open & d→2d Pedal hats.',
+        previewSteps: [0, 4],
+        apply(game) {
+          addCells(game.tracks.hihat, [
+            [0, 'c'],
+            [4, 'c']
+          ]);
+        }
+      })
+    ];
+
+    if (tracks.snare.unlocked) {
+      const hasBoth24 = isCellActive(tracks.snare.bars[0][2]) && isCellActive(tracks.snare.bars[0][6]);
+      if (hasBoth24) {
+        pool.push(
+          makeCard('common', {
+            id: 'starter_snare_ghosts',
+            group: 'starter_2',
+            weapon: 'snare',
+            badge: 'STARTER 2/3 • GHOST SNARE',
+            title: 'Snare Ghost Pocket (2-& & 4-&)',
+            subtitle: 'Wide Soft Piercing Ghost Orbs on Offbeats',
+            description: 'Layers funky offbeat Ghost orbs between your 2-and-4 snare backbeats.',
+            previewSteps: [3, 7],
+            previewCells: { 3: 'g', 7: 'g' },
+            apply(game) {
+              addCells(game.tracks.snare, [
+                [3, 'g'],
+                [7, 'g']
+              ]);
+            }
+          })
+        );
+      } else {
+        pool.push(
+          makeCard('common', {
+            id: 'starter_snare_partner',
+            group: 'starter_2',
+            weapon: 'snare',
+            badge: 'STARTER 2/3 • SNARE',
+            title: 'Snare Offbeat Ghost (4-&)',
+            subtitle: 'Adds a Wide Ghost Pulse + +15% Snare DMG',
+            description: 'Complements your Half-Time Beat-3 Snare with a funky turnaround ghost pulse.',
+            previewSteps: [7],
+            previewCells: { 7: 'g' },
+            apply(game) {
+              addCells(game.tracks.snare, [[7, 'g']]);
+              game.tracks.snare.damageBonus += 0.15;
+            }
+          })
+        );
+      }
+    } else {
+      pool.push(
+        makeCard('common', {
+          id: 'starter_snare_unlock_2',
+          group: 'starter_2',
+          weapon: 'snare',
+          badge: 'STARTER 2/3 • SNARE',
+          title: 'Snare Shot (Beat 2)',
+          subtitle: 'Piercing Directed Snare Bolt on Beat 2',
+          description: 'Adds a crisp directed snare shot alongside your Ride Bow foundation.',
+          previewSteps: [2],
+          apply(game) {
+            addCells(game.tracks.snare, [[2, '1']]);
+          }
+        })
+      );
+    }
+
+    return pool;
+  }
+
+  // Roll 3: Pick a 3rd distinct low-level flavor element (1-bar or 1-step accent!)
+  const flavorPool: UpgradeCard[] = [];
+
+  if (!tracks.hihat.unlocked) {
+    flavorPool.push(
+      makeCard('uncommon', {
+        id: 'starter_hat_open_1',
+        group: 'starter_3',
+        weapon: 'hihat',
+        badge: 'STARTER 3/3 • OPEN HAT',
+        title: 'Open Hi-Hat Accent (4-&)',
+        subtitle: 'Light 360° Diffuse Shrapnel (0 → 2d) on "4-&"',
+        description: 'Gentle diffuse shrapnel burst out to 2d right before Beat 1.',
+        previewSteps: [7],
+        previewCells: { 7: 'o' },
+        apply(game) {
+          addCells(game.tracks.hihat, [[7, 'o']]);
+        }
+      })
+    );
+  }
+
+  if (!tracks.crash.unlocked) {
+    flavorPool.push(
+      makeCard('uncommon', {
+        id: 'starter_crash_b1',
+        group: 'starter_3',
+        weapon: 'crash',
+        badge: 'STARTER 3/3 • CRASH CYMBAL',
+        title: 'Crash Cleave (Bar-1 Beat 1)',
+        subtitle: 'Tap On Beat to Stretch Arc Depth + +25% Bonus DMG!',
+        description: 'Sweeping melee cleave on Bar 1 downbeat — closer taps hit wider & harder, farther taps stretch longer!',
+        previewSteps: [0],
+        previewBarLabel: 'BAR 1',
+        apply(game) {
+          addCells(game.tracks.crash, [[0, '1']], [0]);
+        }
+      })
+    );
+  }
+
+  if (!tracks.china.unlocked) {
+    flavorPool.push(
+      makeCard('uncommon', {
+        id: 'starter_china_b1',
+        group: 'starter_3',
+        weapon: 'china',
+        badge: 'STARTER 3/3 • CHINA FLAME',
+        title: 'China Flame Arc (Bar-1 Beat 3)',
+        subtitle: 'Tap On Beat to Place Flame Peak + +25% Bonus DMG!',
+        description: 'Traveling Burn DoT flame arc on Bar 1 Beat 3 — tap on beat to peak right on top of a pack!',
+        previewSteps: [4],
+        previewBarLabel: 'BAR 1',
+        apply(game) {
+          addCells(game.tracks.china, [[4, '1']], [0]);
+        }
+      })
+    );
+  }
+
+  if (!tracks.splash.unlocked) {
+    flavorPool.push(
+      makeCard('uncommon', {
+        id: 'starter_splash_b1',
+        group: 'starter_3',
+        weapon: 'splash',
+        badge: 'STARTER 3/3 • SPLASH BLAST',
+        title: 'Splash Blast (Bar-1 Beat 4)',
+        subtitle: 'Tap On Beat to Detonate at Cursor + +25% Bonus DMG!',
+        description: 'Telegraphs 1 beat early and blasts on Beat 4 — click on beat to drop it right where you point!',
+        previewSteps: [6],
+        previewBarLabel: 'BAR 1',
+        apply(game) {
+          addCells(game.tracks.splash, [[6, '1']], [0]);
+        }
+      })
+    );
+  }
+
+  if (!tracks.hitom.unlocked) {
+    flavorPool.push(
+      makeCard('uncommon', {
+        id: 'starter_hitom_4and',
+        group: 'starter_3',
+        weapon: 'hitom',
+        badge: 'STARTER 3/3 • HIGH TOM',
+        title: 'High Tom Pinball (4-&)',
+        subtitle: 'Fast Bouncing Ricochet Orb on "4-&"',
+        description: 'Snappy pinball orb bouncing across enemies at the end of each bar.',
+        previewSteps: [7],
+        apply(game) {
+          addCells(game.tracks.hitom, [[7, '1']]);
+        }
+      })
+    );
+  }
+
+  if (!tracks.kick.unlocked) {
+    flavorPool.push(
+      makeCard('uncommon', {
+        id: 'starter_kick_3rd',
+        group: 'starter_3',
+        weapon: 'kick',
+        badge: 'STARTER 3/3 • BASS KICK',
+        title: 'Bass Kick Pulse (Beat 1)',
+        subtitle: 'Energy-Budget 300° Rear Pushback Cushion on Beat 1',
+        description: 'Protects your back and sides with shared pushback energy.',
+        previewSteps: [0],
+        apply(game) {
+          addCells(game.tracks.kick, [[0, '1']]);
+        }
+      })
+    );
+  }
+
+  return shuffle(flavorPool).slice(0, 3);
+}
+
+// ==================== RARITY-TIERED IN-RUN UPGRADES ====================
 export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
   const { tracks, bpm, player, swing, activeBar4Fill = 'none', bonusesWon } = state;
+  const targetRarity: RarityId = state.bonusRarity ?? 'common';
 
   const kick = tracks.kick;
   const snare = tracks.snare;
@@ -191,9 +468,6 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
   const hasKick = kick.unlocked;
   const hasSnare = snare.unlocked;
   const hasRim = hasSnareRimshot(snare);
-  const hasTimekeeper = hihat.unlocked || ride.unlocked;
-  const kickCount = hasKick ? k0.filter(isCellActive).length : 0;
-  const snareCount = hasSnare ? s0.filter(isCellActive).length : 0;
   const unlockedWeapons = WEAPON_ORDER.filter((id) => tracks[id].unlocked);
   const unlockedToms = (['hitom', 'midtom', 'lotom'] as const).filter((id) => tracks[id].unlocked);
 
@@ -204,299 +478,658 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
     hasRim && (snare.bars[1][5] === 'r2' || (isRimCell(snare.bars[1][1]) && !isRimCell(snare.bars[0][1])));
   const hasBar3SplashFlair = splash.unlocked && isCellActive(splash.bars[2][6]) && !isCellActive(splash.bars[0][6]);
 
-  // ==================== STAGE 1: FOUNDATION BRANCHES ====================
-  const foundationCards: UpgradeCard[] = [];
+  const pool: UpgradeCard[] = [];
 
-  if (snareCount === 1 && isCellActive(s0[0])) {
-    foundationCards.push({
-      id: 'branch_snare_backbeat',
-      group: 'snare',
-      priority: 10,
-      weapon: 'snare',
-      color: WEAPON_DEFS.snare.color,
-      badge: 'SNARE SHIFT • BACKBEAT',
-      title: 'Backbeat Snare (2 & 4)',
-      subtitle: 'Shifts Snare to Beats 2 & 4 (2× Fire Rate!)',
-      description: 'Moves your Snare into the iconic Rock, Funk & Jazz backbeat pocket cracking on 2 and 4.',
-      previewSteps: [2, 6],
-      apply(game) {
-        setPatternAllBars(game.tracks.snare, [null, null, '1', null, null, null, '1', null]);
-      }
-    });
-
-    foundationCards.push({
-      id: 'branch_snare_halftime',
-      group: 'snare',
-      priority: 9,
-      weapon: 'snare',
-      color: WEAPON_DEFS.snare.color,
-      badge: 'SNARE SHIFT • HALF-TIME',
-      title: 'Half-Time Snare (Beat 3 • Lv.2)',
-      subtitle: 'Shifts Snare to Beat 3 with Heavy Lv.2 Piercing Bolt Power!',
-      description:
-        'Opens the Hip-Hop, Boom-Bap & Heavy Breakdown path — shifts your Snare to Beat 3 & upgrades it to Level 2!',
-      previewSteps: [4],
-      apply(game) {
-        setPatternAllBars(game.tracks.snare, [null, null, null, null, '1', null, null, null]);
-        game.tracks.snare.level = Math.max(2, game.tracks.snare.level + 1);
-      }
-    });
-
-    foundationCards.push({
-      id: 'branch_snare_dembow',
-      group: 'snare',
-      priority: 7,
-      weapon: 'snare',
-      color: WEAPON_DEFS.snare.color,
-      badge: 'SNARE SHIFT • DEMBOW',
-      title: 'Dembow Snare (2-& & 4)',
-      subtitle: 'Shifts Snare to "2-&" & Beat 4 — Classic Latin / Dancehall!',
-      description: 'Syncopated Dembow / Reggaeton snare cadence (pairs wildly with Four-on-the-Floor Kick!).',
-      previewSteps: [3, 6],
-      apply(game) {
-        setPatternAllBars(game.tracks.snare, [null, null, null, '1', null, null, '1', null]);
-      }
-    });
-  } else if (hasSnare && !isCellActive(s0[3]) && bonusesWon >= 2) {
-    foundationCards.push({
-      id: 'snare_add_2and',
-      group: 'snare',
-      priority: 6,
-      weapon: 'snare',
-      color: WEAPON_DEFS.snare.color,
-      badge: 'LATIN SYNCOPATION',
-      title: 'Dembow Accent (2-&)',
-      subtitle: 'Adds Directed Snare Shot on "2-&"',
-      description: 'Adds the signature Dembow / Reggaeton offbeat snare hit right after Beat 2!',
-      previewSteps: [3],
-      apply(game) {
-        addCells(game.tracks.snare, [[3, '1']]);
-      }
-    });
+  // ==================== COMMON (WHITE) — Gradual 1-Step Unlocks & Light Additions ====================
+  if (!hasSnare) {
+    pool.push(
+      makeCard('common', {
+        id: 'unlock_snare_2',
+        group: 'snare',
+        priority: 9,
+        weapon: 'snare',
+        badge: 'UNLOCK • SNARE',
+        title: 'Snare Shot (Beat 2)',
+        subtitle: 'Unlocks Piercing Directed Snare Bolt on Beat 2',
+        description: 'Clean piercing shot down your aim line.',
+        previewSteps: [2],
+        apply(game) {
+          addCells(game.tracks.snare, [[2, '1']]);
+        }
+      })
+    );
+  } else {
+    if (!isCellActive(s0[6])) {
+      pool.push(
+        makeCard('common', {
+          id: 'snare_add_4',
+          group: 'snare',
+          priority: 9,
+          weapon: 'snare',
+          badge: 'SNARE • +1 BEAT',
+          title: 'Snare Backbeat (Add Beat 4)',
+          subtitle: 'Adds Piercing Snare Shot on Beat 4',
+          description: 'Completes or expands your Snare pocket with a crisp Beat-4 crack.',
+          previewSteps: [6],
+          apply(game) {
+            addCells(game.tracks.snare, [[6, '1']]);
+          }
+        })
+      );
+    }
+    if (!isCellActive(s0[2])) {
+      pool.push(
+        makeCard('common', {
+          id: 'snare_add_2',
+          group: 'snare',
+          priority: 8,
+          weapon: 'snare',
+          badge: 'SNARE • +1 BEAT',
+          title: 'Snare Backbeat (Add Beat 2)',
+          subtitle: 'Adds Piercing Snare Shot on Beat 2',
+          description: 'Adds a driving Beat-2 snare bolt straight along your aim line.',
+          previewSteps: [2],
+          apply(game) {
+            addCells(game.tracks.snare, [[2, '1']]);
+          }
+        })
+      );
+    }
+    if (!isCellActive(s0[3])) {
+      pool.push(
+        makeCard('common', {
+          id: 'snare_add_2and',
+          group: 'snare',
+          priority: 6,
+          weapon: 'snare',
+          badge: 'LATIN SYNCOPATION',
+          title: 'Dembow Snare Accent (2-&)',
+          subtitle: 'Adds Directed Snare Shot on "2-&"',
+          description: 'Signature Latin / Reggaeton offbeat snare right after Beat 2!',
+          previewSteps: [3],
+          apply(game) {
+            addCells(game.tracks.snare, [[3, '1']]);
+          }
+        })
+      );
+    }
   }
 
   if (!hasKick) {
-    foundationCards.push({
-      id: 'branch_kick_1_3',
-      group: 'kick',
-      priority: 10,
-      weapon: 'kick',
-      color: WEAPON_DEFS.kick.color,
-      badge: 'UNLOCK KICK • CLASSIC',
-      title: 'Bass Kick Thruster (1 & 3)',
-      subtitle: 'Unlocks 0-DMG Rear-Facing Pushback Cone on Beats 1 & 3',
-      description:
-        'Pure rear flank guard (100% shove in back 60°, 50% on rear wings, 0 in front) — protects your back while you aim forward.',
-      previewSteps: [0, 4],
-      apply(game) {
-        addCells(game.tracks.kick, [
-          [0, '1'],
-          [4, '1']
-        ]);
-      }
-    });
-
-    foundationCards.push({
-      id: 'branch_kick_four_floor',
-      group: 'kick',
-      priority: 9,
-      weapon: 'kick',
-      color: WEAPON_DEFS.kick.color,
-      badge: 'UNLOCK KICK • HOUSE / DISCO',
-      title: 'Four-on-the-Floor Kick (1, 2, 3, 4)',
-      subtitle: 'Unlocks Bass Kick Thrusters on Every Quarter Beat!',
-      description: 'Opens the House, Techno, Disco & Punk path — steady 0-DMG rear-guard bass shoves on 1, 2, 3, and 4.',
-      previewSteps: [0, 2, 4, 6],
-      apply(game) {
-        addCells(game.tracks.kick, [
-          [0, '1'],
-          [2, '1'],
-          [4, '1'],
-          [6, '1']
-        ]);
-      }
-    });
-
-    foundationCards.push({
-      id: 'branch_kick_shift_sync',
-      group: 'kick',
-      priority: 8,
-      weapon: 'kick',
-      color: WEAPON_DEFS.kick.color,
-      badge: 'UNLOCK KICK • SYNCOPATED',
-      title: 'Syncopated Kick (1, 2-&, 3-&)',
-      subtitle: 'Unlocks Bouncy Breakbeat / Funk / Boom-Bap Bass Pocket',
-      description: 'Syncopated offbeat rear bass thrusters on 1, 2-&, and 3-& for instant head-nodding groove.',
-      previewSteps: [0, 3, 5],
-      apply(game) {
-        addCells(game.tracks.kick, [
-          [0, '1'],
-          [3, '1'],
-          [5, '1']
-        ]);
-      }
-    });
-
-    foundationCards.push({
-      id: 'branch_kick_onedrop',
-      group: 'kick',
-      priority: 7,
-      weapon: 'kick',
-      color: WEAPON_DEFS.kick.color,
-      badge: 'UNLOCK KICK • REGGAE',
-      title: 'Reggae One-Drop Kick (Beat 3)',
-      subtitle: 'Leaves Beat 1 Empty — Heavy Lv.2 Kick Drops on Beat 3!',
-      description: 'Classic Jamaican One-Drop! Pair with Snare or Rimshot on Beat 3 to discover Reggae One-Drop!',
-      previewSteps: [4],
-      apply(game) {
-        setPatternAllBars(game.tracks.kick, [null, null, null, null, '1', null, null, null]);
-        game.tracks.kick.level = Math.max(2, game.tracks.kick.level + 1);
-      }
-    });
-  } else if (kickCount === 2 && isCellActive(k0[0]) && isCellActive(k0[4])) {
-    foundationCards.push({
-      id: 'kick_rock_3and',
-      group: 'kick',
-      priority: 6,
-      weapon: 'kick',
-      color: WEAPON_DEFS.kick.color,
-      badge: 'ROCK SYNCOPATION',
-      title: 'Rock Double-Kick (3-&)',
-      subtitle: 'Adds Kick Pulse on "3-&" → "Boom, Chack, Boom-Boom, Chack!"',
-      description: 'Adds the iconic rock bass pickup right before Beat 4 without changing anything else.',
-      previewSteps: [5],
-      apply(game) {
-        addCells(game.tracks.kick, [[5, '1']]);
-      }
-    });
-
-    foundationCards.push({
-      id: 'kick_funk_2and',
-      group: 'kick',
-      priority: 6,
-      weapon: 'kick',
-      color: WEAPON_DEFS.kick.color,
-      badge: 'FUNK / BOOM-BAP',
-      title: 'Offbeat Kick (2-&)',
-      subtitle: 'Adds Syncopated Kick Pulse on "2-&"',
-      description: 'Drops a groovy bass pulse right after Beat 2 for instant Funk or Boom-Bap bounce.',
-      previewSteps: [3],
-      apply(game) {
-        addCells(game.tracks.kick, [[3, '1']]);
-      }
-    });
+    pool.push(
+      makeCard('common', {
+        id: 'unlock_kick_1',
+        group: 'kick',
+        priority: 9,
+        weapon: 'kick',
+        badge: 'UNLOCK • BASS KICK',
+        title: 'Bass Kick Cushion (Beat 1)',
+        subtitle: 'Energy-Budget 300° Rear Pushback on Beat 1',
+        description: 'Blasts lone flankers far away or shares pushback evenly across a crowd (0 front push).',
+        previewSteps: [0],
+        apply(game) {
+          addCells(game.tracks.kick, [[0, '1']]);
+        }
+      })
+    );
+  } else {
+    if (!isCellActive(k0[4])) {
+      pool.push(
+        makeCard('common', {
+          id: 'kick_add_3',
+          group: 'kick',
+          priority: 9,
+          weapon: 'kick',
+          badge: 'KICK • +1 BEAT',
+          title: 'Bass Kick (Add Beat 3)',
+          subtitle: 'Adds Energy-Budget Rear Kick on Beat 3',
+          description: 'Builds the classic 1 & 3 bass drum foundation.',
+          previewSteps: [4],
+          apply(game) {
+            addCells(game.tracks.kick, [[4, '1']]);
+          }
+        })
+      );
+    }
+    if (!isCellActive(k0[5])) {
+      pool.push(
+        makeCard('common', {
+          id: 'kick_add_3and',
+          group: 'kick',
+          priority: 7,
+          weapon: 'kick',
+          badge: 'ROCK SYNCOPATION',
+          title: 'Rock Pickup Kick (3-&)',
+          subtitle: 'Adds Bass Kick on "3-&" → "Boom, Chack, Boom-Boom!"',
+          description: 'Classic rock bass pickup right before Beat 4.',
+          previewSteps: [5],
+          apply(game) {
+            addCells(game.tracks.kick, [[5, '1']]);
+          }
+        })
+      );
+    }
+    if (!isCellActive(k0[3])) {
+      pool.push(
+        makeCard('common', {
+          id: 'kick_add_2and',
+          group: 'kick',
+          priority: 7,
+          weapon: 'kick',
+          badge: 'FUNK / BOOM-BAP',
+          title: 'Offbeat Kick (2-&)',
+          subtitle: 'Adds Syncopated Bass Kick on "2-&"',
+          description: 'Groovy bass pickup right after Beat 2 for instant Funk or Boom-Bap bounce.',
+          previewSteps: [3],
+          apply(game) {
+            addCells(game.tracks.kick, [[3, '1']]);
+          }
+        })
+      );
+    }
   }
 
   if (!hihat.unlocked) {
-    foundationCards.push({
-      id: 'branch_hat_quarters',
-      group: 'timekeeper',
-      priority: hasSnare ? 9 : 7,
-      weapon: 'hihat',
-      color: WEAPON_DEFS.hihat.color,
-      badge: 'TIMEKEEPER • INNER RING (d)',
-      title: 'Closed Hi-Hat Ring (1, 2, 3, 4)',
-      subtitle: 'Crisp Glowing Damage Ring at Inner Diameter d (0 Pushback)',
-      description: 'Pulses a sharp damage ring right at inner diameter d — evolves into 0→2d Open Hats & d→2d Pedal bands!',
-      previewSteps: [0, 2, 4, 6],
-      apply(game) {
-        addCells(game.tracks.hihat, [
-          [0, 'c'],
-          [2, 'c'],
-          [4, 'c'],
-          [6, 'c']
-        ]);
-      }
-    });
-
-    foundationCards.push({
-      id: 'branch_hat_offbeats',
-      group: 'timekeeper',
-      priority: hasSnare || kickCount >= 3 ? 8 : 6,
-      weapon: 'hihat',
-      color: WEAPON_DEFS.hihat.color,
-      badge: 'TIMEKEEPER • DIFFUSE (0 → 2d)',
-      title: 'Offbeat Open Hi-Hats ("&")',
-      subtitle: '360° Diffuse Shrapnel Emanating Out From Center to Outer Ring 2d!',
-      description: 'Classic "un-TSSS-un-TSSS" bounce — sprays light 360° diffuse shrapnel from 0 out to 2d (0 pushback)!',
-      previewSteps: [1, 3, 5, 7],
-      previewCells: { 1: 'o', 3: 'o', 5: 'o', 7: 'o' },
-      apply(game) {
-        addCells(game.tracks.hihat, [
-          [1, 'o'],
-          [3, 'o'],
-          [5, 'o'],
-          [7, 'o']
-        ]);
-      }
-    });
-  }
-
-  if (!ride.unlocked) {
-    foundationCards.push({
-      id: 'branch_ride_frost',
-      group: 'timekeeper',
-      priority: hasSnare ? 8 : 6,
-      weapon: 'ride',
-      color: WEAPON_DEFS.ride.color,
-      badge: 'TIMEKEEPER • FROST / FREEZE',
-      title: 'Frost Ride Cymbal (1, 2, 3, 4)',
-      subtitle: 'Unlocks Icy Shimmer Fans that Chill & Freeze Enemies!',
-      description: 'Slows enemies by 55% with frost crystals — 3 hits freeze them solid! Evolves into Jazz Swing Ride.',
-      previewSteps: [0, 2, 4, 6],
-      apply(game) {
-        addCells(game.tracks.ride, [
-          [0, '1'],
-          [2, '1'],
-          [4, '1'],
-          [6, '1']
-        ]);
-      }
-    });
-  }
-
-  // ==================== STAGE 2: ORGANIC EVOLUTIONS & RATCHETS ====================
-  const evolutionCards: UpgradeCard[] = [];
-
-  if (hihat.unlocked) {
-    const hasQuarters = isCellActive(h0[0]) && isCellActive(h0[2]) && isCellActive(h0[4]) && isCellActive(h0[6]);
-    const hasOffbeats = isCellActive(h0[1]) && isCellActive(h0[3]) && isCellActive(h0[5]) && isCellActive(h0[7]);
-    const hasPedal = trackHasAny(hihat, (v) => v === 'p');
-
-    if (hasQuarters && !hasOffbeats) {
-      evolutionCards.push({
-        id: 'evo_hat_eighths',
-        group: 'hihat',
-        priority: 9,
-        weapon: 'hihat',
-        color: WEAPON_DEFS.hihat.color,
-        badge: 'EVOLVE HI-HAT • 8THS',
-        title: 'Double-Time 8th Hi-Hats',
-        subtitle: 'Adds Closed Ring Pulses (d) on All "&" Offbeats',
-        description: 'Doubles your inner-ring Closed Hi-Hat pulse rate into relentless 1 & 2 & 3 & 4 & drive!',
-        previewSteps: [1, 3, 5, 7],
-        apply(game) {
-          addCells(game.tracks.hihat, [
-            [1, 'c'],
-            [3, 'c'],
-            [5, 'c'],
-            [7, 'c']
-          ]);
-        }
-      });
-    }
-
-    if (!hasTrapHats && hasOffbeats) {
-      evolutionCards.push({
-        id: 'evo_hat_trap_16ths',
+    pool.push(
+      makeCard('common', {
+        id: 'unlock_hat_1_3',
         group: 'hihat',
         priority: 8,
         weapon: 'hihat',
-        color: WEAPON_DEFS.hihat.color,
-        badge: 'RATCHET • 16TH HI-HAT ROLLS',
+        badge: 'UNLOCK • HI-HAT',
+        title: 'Closed Hi-Hat Ring (1 & 3)',
+        subtitle: 'Crisp Glowing Damage Ring at Inner Diameter d',
+        description: 'Pure inner-ring damage pulse at d (0 freeze, 0 pushback).',
+        previewSteps: [0, 4],
+        apply(game) {
+          addCells(game.tracks.hihat, [
+            [0, 'c'],
+            [4, 'c']
+          ]);
+        }
+      })
+    );
+  } else if (!isCellActive(h0[2]) || !isCellActive(h0[6])) {
+    pool.push(
+      makeCard('common', {
+        id: 'hat_add_2_4',
+        group: 'hihat',
+        priority: 8,
+        weapon: 'hihat',
+        badge: 'HI-HAT • QUARTERS',
+        title: 'Closed Hi-Hat (Add Beats 2 & 4)',
+        subtitle: 'Completes Quarter-Note Inner Ring Pulses (1, 2, 3, 4)',
+        description: 'Steady quarter-note Closed Hi-Hat ring pulses at inner diameter d.',
+        previewSteps: [2, 6],
+        apply(game) {
+          addCells(game.tracks.hihat, [
+            [2, 'c'],
+            [6, 'c']
+          ]);
+        }
+      })
+    );
+  }
+
+  if (!ride.unlocked) {
+    pool.push(
+      makeCard('common', {
+        id: 'unlock_ride_1_3',
+        group: 'ride',
+        priority: 8,
+        weapon: 'ride',
+        badge: 'UNLOCK • RIDE BOW',
+        title: 'Frost Ride Bow (Beats 1 & 3)',
+        subtitle: 'Wide Icy Shimmer Fans that Chill Waves (+25% On-Beat Tap!)',
+        description: 'Slows enemies by 55% — 3 hits freeze them solid! Tap on beat for +25% bonus damage.',
+        previewSteps: [0, 4],
+        apply(game) {
+          addCells(game.tracks.ride, [
+            [0, '1'],
+            [4, '1']
+          ]);
+        }
+      })
+    );
+  } else if (!isCellActive(r0[2]) || !isCellActive(r0[6])) {
+    pool.push(
+      makeCard('common', {
+        id: 'ride_add_2_4',
+        group: 'ride',
+        priority: 8,
+        weapon: 'ride',
+        badge: 'RIDE • QUARTERS',
+        title: 'Ride Bow (Add Beats 2 & 4)',
+        subtitle: 'Steady Quarter-Note Frost Ride Fans (1, 2, 3, 4)',
+        description: 'Doubles your Frost Ride cadence across every beat.',
+        previewSteps: [2, 6],
+        apply(game) {
+          addCells(game.tracks.ride, [
+            [2, '1'],
+            [6, '1']
+          ]);
+        }
+      })
+    );
+  }
+
+  // Low-level single-bar Cymbal & Tom unlocks at Common/Uncommon so progression feels gradual!
+  if (!crash.unlocked) {
+    pool.push(
+      makeCard('common', {
+        id: 'unlock_crash_b1',
+        group: 'crash',
+        priority: 7,
+        weapon: 'crash',
+        badge: 'UNLOCK • CRASH',
+        title: 'Crash Cleave (Bar-1 Beat 1)',
+        subtitle: 'Tap On Beat to Stretch Arc Depth + +25% Bonus DMG!',
+        description: 'Golden melee cleave on Bar 1 — closer taps are wider & heavier, farther taps stretch longer!',
+        previewSteps: [0],
+        previewBarLabel: 'BAR 1',
+        apply(game) {
+          addCells(game.tracks.crash, [[0, '1']], [0]);
+        }
+      })
+    );
+  }
+
+  if (!china.unlocked) {
+    pool.push(
+      makeCard('common', {
+        id: 'unlock_china_b1',
+        group: 'china',
+        priority: 7,
+        weapon: 'china',
+        badge: 'UNLOCK • CHINA FLAME',
+        title: 'China Flame Arc (Bar-1 Beat 3)',
+        subtitle: 'Tap On Beat to Place Flame Peak + +25% Bonus DMG!',
+        description: 'Traveling Burn DoT flame arc on Bar 1 Beat 3.',
+        previewSteps: [4],
+        previewBarLabel: 'BAR 1',
+        apply(game) {
+          addCells(game.tracks.china, [[4, '1']], [0]);
+        }
+      })
+    );
+  }
+
+  if (!splash.unlocked) {
+    pool.push(
+      makeCard('common', {
+        id: 'unlock_splash_b1',
+        group: 'splash',
+        priority: 7,
+        weapon: 'splash',
+        badge: 'UNLOCK • SPLASH',
+        title: 'Splash Blast (Bar-1 Beat 4)',
+        subtitle: 'Tap On Beat to Detonate at Cursor + +25% Bonus DMG!',
+        description: 'Telegraphs 1 beat early, detonates on Beat 4 — tap on beat to place it anywhere!',
+        previewSteps: [6],
+        previewBarLabel: 'BAR 1',
+        apply(game) {
+          addCells(game.tracks.splash, [[6, '1']], [0]);
+        }
+      })
+    );
+  }
+
+  if (!hitom.unlocked) {
+    pool.push(
+      makeCard('common', {
+        id: 'unlock_hitom_4and',
+        group: 'hitom',
+        priority: 7,
+        weapon: 'hitom',
+        badge: 'UNLOCK • HIGH TOM',
+        title: 'High Tom Pinball (4-&)',
+        subtitle: 'Ultra-Fast Ricochet Orb on "4-&"',
+        description: 'Pinballs rapidly across crowds at the end of every bar.',
+        previewSteps: [7],
+        apply(game) {
+          addCells(game.tracks.hitom, [[7, '1']]);
+        }
+      })
+    );
+  }
+
+  // ==================== UNCOMMON (GREEN) — Articulations, 2-Step Patterns & Cymbal Cadence ====================
+  if (hasSnare && !hasRim) {
+    pool.push(
+      makeCard('uncommon', {
+        id: 'unlock_snare_rim',
+        group: 'snare',
+        priority: 9,
+        weapon: 'snare',
+        badge: 'SNARE ARTICULATION • RIMSHOT ◆',
+        title: 'Snare Rimshot (◆ on 1-&)',
+        subtitle: 'Tight Piercing Cyan-White Shrapnel Spray on "1-&"',
+        description: 'Loud, cracking rimshot written directly on the SNARE row!',
+        previewSteps: [1],
+        previewCells: { 1: 'r' },
+        apply(game) {
+          game.tracks.snare.rimUnlocked = true;
+          addCells(game.tracks.snare, [[1, 'r']]);
+        }
+      })
+    );
+  }
+
+  if (hihat.unlocked && h0[7] !== 'o') {
+    pool.push(
+      makeCard('uncommon', {
+        id: 'hat_open_4and',
+        group: 'hihat',
+        priority: 8,
+        weapon: 'hihat',
+        badge: 'HI-HAT • OPEN (0 → 2d)',
+        title: 'Open Hi-Hat Burst (4-&)',
+        subtitle: 'Light 0 → 2d Diffuse Spray on "4-&" → Clamps to d on Beat 1!',
+        description: 'Sprays diffuse shrapnel to 2d on 4-&, contracting cleanly onto ring d when closed on Beat 1.',
+        previewSteps: [7],
+        previewCells: { 7: 'o' },
+        apply(game) {
+          addCells(game.tracks.hihat, [[7, 'o']]);
+          if (!isCellActive(game.tracks.hihat.bars[0][0])) {
+            addCells(game.tracks.hihat, [[0, 'c']]);
+          }
+        }
+      })
+    );
+  }
+
+  if (hihat.unlocked && !trackHasAny(hihat, (v) => v === 'p')) {
+    pool.push(
+      makeCard('uncommon', {
+        id: 'hat_pedal_1_3',
+        group: 'hihat',
+        priority: 8,
+        weapon: 'hihat',
+        badge: 'HI-HAT • PEDAL (d → 2d)',
+        title: 'Hi-Hat Pedal Chicks (1 & 3)',
+        subtitle: 'Sprays Diffuse Band d → 2d & Clamps Ringing Open Hats!',
+        description: 'Authentic bronze foot-chick spraying outward from inner ring d to outer ring 2d.',
+        previewSteps: [0, 4],
+        previewCells: { 0: 'p', 4: 'p' },
+        apply(game) {
+          addCells(game.tracks.hihat, [
+            [0, 'p'],
+            [4, 'p']
+          ]);
+        }
+      })
+    );
+  }
+
+  if (ride.unlocked && (!isRideBellCell(r0[0]) || !isRideBellCell(r0[4]))) {
+    pool.push(
+      makeCard('uncommon', {
+        id: 'ride_bell_1_3',
+        group: 'ride',
+        priority: 9,
+        weapon: 'ride',
+        badge: 'RIDE BELL • TIGHT FOCUS (▲)',
+        title: 'Ride Bell Downbeats (▲ on 1 & 3)',
+        subtitle: 'Cutting Bell Pings — Tight Crystal Lances for Rapid Freezes!',
+        description: 'Turns Beats 1 & 3 into concentrated frost crystal lances (+25% damage on timed tap!).',
+        previewSteps: [0, 4],
+        previewCells: { 0: 'b', 4: 'b' },
+        apply(game) {
+          addCells(game.tracks.ride, [
+            [0, 'b'],
+            [4, 'b']
+          ]);
+        }
+      })
+    );
+  }
+
+  if (ride.unlocked && (!isCellActive(r0[3]) || !isCellActive(r0[7]))) {
+    pool.push(
+      makeCard('uncommon', {
+        id: 'ride_spang_skip',
+        group: 'ride',
+        priority: 8,
+        weapon: 'ride',
+        badge: 'RIDE • JAZZ CADENCE',
+        title: 'Ride Bow Skip-Notes (2-& & 4-&)',
+        subtitle: 'Adds Wide Frost Ride Fans on "2-&" & "4-&"',
+        description: 'Completes the classic "ding, ding-a-ding" ride pattern!',
+        previewSteps: [3, 7],
+        apply(game) {
+          addCells(game.tracks.ride, [
+            [3, '1'],
+            [7, '1']
+          ]);
+        }
+      })
+    );
+  }
+
+  if (crash.unlocked && !isCellActive(crash.bars[2][0])) {
+    pool.push(
+      makeCard('uncommon', {
+        id: 'crash_bars_1_3',
+        group: 'crash',
+        priority: 7,
+        weapon: 'crash',
+        badge: 'CRASH • PHRASE CADENCE',
+        title: 'Crash Cleave (Add Bar 3 Beat 1)',
+        subtitle: 'Doubles Crash Frequency (Bars 1 & 3)',
+        description: 'Adds a second Crash Cleave halfway through every 4-bar phrase.',
+        previewSteps: [0],
+        previewBarLabel: 'BARS 1 & 3',
+        apply(game) {
+          addCells(game.tracks.crash, [[0, '1']], [0, 2]);
+        }
+      })
+    );
+  }
+
+  if (china.unlocked && !isCellActive(china.bars[2][4])) {
+    pool.push(
+      makeCard('uncommon', {
+        id: 'china_bars_1_3',
+        group: 'china',
+        priority: 7,
+        weapon: 'china',
+        badge: 'CHINA • PHRASE CADENCE',
+        title: 'China Flame (Add Bar 3 Beat 3)',
+        subtitle: 'Doubles China Flame Arc Frequency (Bars 1 & 3)',
+        description: 'Launches roasting Burn arcs on Bars 1 & 3.',
+        previewSteps: [4],
+        previewBarLabel: 'BARS 1 & 3',
+        apply(game) {
+          addCells(game.tracks.china, [[4, '1']], [0, 2]);
+        }
+      })
+    );
+  }
+
+  if (splash.unlocked && !isCellActive(splash.bars[2][6])) {
+    pool.push(
+      makeCard('uncommon', {
+        id: 'splash_bars_1_3',
+        group: 'splash',
+        priority: 7,
+        weapon: 'splash',
+        badge: 'SPLASH • PHRASE CADENCE',
+        title: 'Splash Blast (Add Bar 3 Beat 4)',
+        subtitle: 'Doubles Splash Blast Frequency (Bars 1 & 3)',
+        description: 'Adds a second tap-placed Splash explosion on Bar 3 Beat 4.',
+        previewSteps: [6],
+        previewBarLabel: 'BARS 1 & 3',
+        apply(game) {
+          addCells(game.tracks.splash, [[6, '1']], [0, 2]);
+        }
+      })
+    );
+  }
+
+  if (!midtom.unlocked) {
+    pool.push(
+      makeCard('uncommon', {
+        id: 'unlock_midtom',
+        group: 'midtom',
+        priority: 7,
+        weapon: 'midtom',
+        badge: 'UNLOCK • MID TOM',
+        title: 'Mid Tom Split-Bounce (2-&)',
+        subtitle: 'Medium-Speed Orb that SPLITS into 2 on First Hit!',
+        description: 'Rich acoustic mid-tom orb that forks into twin ricochets across packs.',
+        previewSteps: [3],
+        apply(game) {
+          addCells(game.tracks.midtom, [[3, '1']]);
+        }
+      })
+    );
+  }
+
+  if (swing < 0.2) {
+    pool.push(
+      makeCard('uncommon', {
+        id: 'groove_pocket_swing',
+        group: 'swing',
+        priority: 6,
+        weapon: null,
+        badge: 'GROOVE FEEL • POCKET',
+        title: 'Funk Pocket Swing (28%)',
+        subtitle: 'Adds Smooth Head-Nodding Bounce + +10% All Damage',
+        description: 'Unlocks Neo-Soul & 90s Boom-Bap grooves while gently lifting all offbeat hits.',
+        apply(game) {
+          game.setSwingAmount(0.28);
+          game.player.globalDamageMult += 0.1;
+        }
+      })
+    );
+  }
+
+  // ==================== RARE (BLUE) — Richer Patterns, Ratchets & Floor Tom ====================
+  if (hasKick && (!isCellActive(k0[2]) || !isCellActive(k0[6]))) {
+    pool.push(
+      makeCard('rare', {
+        id: 'kick_four_floor',
+        group: 'kick',
+        priority: 8,
+        weapon: 'kick',
+        badge: 'KICK • HOUSE / DISCO',
+        title: 'Four-on-the-Floor Kick (1, 2, 3, 4)',
+        subtitle: 'Energy-Budget Rear Kick on Every Quarter Beat!',
+        description: 'Opens House, Techno, Disco & Motown grooves with relentless rear-flank security.',
+        previewSteps: [0, 2, 4, 6],
+        apply(game) {
+          addCells(game.tracks.kick, [
+            [0, '1'],
+            [2, '1'],
+            [4, '1'],
+            [6, '1']
+          ]);
+        }
+      })
+    );
+  }
+
+  if (hasKick && !hasDoubleKick) {
+    pool.push(
+      makeCard('rare', {
+        id: 'kick_double_pedal',
+        group: 'kick',
+        priority: 8,
+        weapon: 'kick',
+        badge: 'RATCHET • DOUBLE PEDAL (2×)',
+        title: 'Double Bass Pedal (2× on Beat 3)',
+        subtitle: 'Splits Beat-3 Kick Into a 16th-Note Doublet (▮▮)',
+        description: 'Double kick burst on Beat 3 — unlocks Double-Bass Metal grooves!',
+        previewSteps: [4],
+        previewCells: { 4: '2' },
+        apply(game) {
+          const targetStep = isCellActive(game.tracks.kick.bars[0][5]) ? 5 : 4;
+          addCells(game.tracks.kick, [[targetStep, '2']]);
+        }
+      })
+    );
+  }
+
+  if (hasSnare && !hasGhostSnares) {
+    pool.push(
+      makeCard('rare', {
+        id: 'snare_ghost_pocket',
+        group: 'snare',
+        priority: 8,
+        weapon: 'snare',
+        badge: 'SNARE • GHOST NOTES (g)',
+        title: '16th-Note Ghost Snares (g)',
+        subtitle: 'Adds Wide Translucent Piercing Pocket Pulses on 1-& & 2-&',
+        description: 'Soft funky ghost taps between beats that carve wide piercing lanes through waves.',
+        previewSteps: [1, 3],
+        previewCells: { 1: 'g', 3: 'g' },
+        apply(game) {
+          for (const st of [1, 3]) {
+            const cur = game.tracks.snare.bars[0][st];
+            setTrackCell(game.tracks.snare, st, isCellActive(cur) ? '1g' : 'g', ALL_BARS);
+          }
+        }
+      })
+    );
+  }
+
+  if (hihat.unlocked && (!isCellActive(h0[1]) || !isCellActive(h0[3]) || !isCellActive(h0[5]) || !isCellActive(h0[7]))) {
+    pool.push(
+      makeCard('rare', {
+        id: 'hat_eighths',
+        group: 'hihat',
+        priority: 8,
+        weapon: 'hihat',
+        badge: 'HI-HAT • 8TH DRIVE',
+        title: 'Double-Time 8th Closed Hats',
+        subtitle: 'Fills All "&" Offbeats with Inner-Ring Pulses at d',
+        description: 'Relentless 1 & 2 & 3 & 4 & drive right on your inner ring.',
+        previewSteps: [1, 3, 5, 7],
+        apply(game) {
+          for (const st of [1, 3, 5, 7]) {
+            if (!isCellActive(game.tracks.hihat.bars[0][st])) {
+              addCells(game.tracks.hihat, [[st, 'c']]);
+            }
+          }
+        }
+      })
+    );
+  }
+
+  if (hihat.unlocked && h0[7] === 'o' && h0[3] !== 'o') {
+    pool.push(
+      makeCard('rare', {
+        id: 'hat_open_2and',
+        group: 'hihat',
+        priority: 7,
+        weapon: 'hihat',
+        badge: 'HI-HAT • DOUBLE OPEN → CLAMP',
+        title: 'Second Open Hi-Hat (2-&)',
+        subtitle: 'Adds 0 → 2d Diffuse Burst on "2-&" → Clamps to d on Beat 3!',
+        description: 'Twin open-to-close contractions every single bar!',
+        previewSteps: [3],
+        previewCells: { 3: 'o' },
+        apply(game) {
+          addCells(game.tracks.hihat, [[3, 'o']]);
+          if (!isCellActive(game.tracks.hihat.bars[0][4])) {
+            addCells(game.tracks.hihat, [[4, 'c']]);
+          }
+        }
+      })
+    );
+  }
+
+  if (hihat.unlocked && !hasTrapHats && isCellActive(h0[1]) && isCellActive(h0[5])) {
+    pool.push(
+      makeCard('rare', {
+        id: 'hat_trap_16ths',
+        group: 'hihat',
+        priority: 7,
+        weapon: 'hihat',
+        badge: 'RATCHET • 16TH HATS (··)',
         title: '16th-Note Trap Hi-Hats (··)',
-        subtitle: 'Upgrades "1-&" & "3-&" to Rapid 16th-Note Inner-Ring Doublets!',
-        description: 'Splits your Closed Hi-Hat cells into tight 16th-note ring pulses at diameter d!',
+        subtitle: 'Upgrades "1-&" & "3-&" to Rapid 16th-Note Inner-Ring Doublets',
+        description: 'Tight rapid-fire closed ring doublets on the grid!',
         previewSteps: [1, 5],
         previewCells: { 1: 'c2', 5: 'c2' },
         apply(game) {
@@ -509,131 +1142,21 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
             }
           }
         }
-      });
-    }
-
-    if (!hasPedal) {
-      evolutionCards.push({
-        id: 'evo_hat_pedal_clamp',
-        group: 'hihat',
-        priority: 9,
-        weapon: 'hihat',
-        color: WEAPON_DEFS.hihat.color,
-        badge: 'HI-HAT PEDAL • OUTER BAND (d → 2d)',
-        title: 'Hi-Hat Pedal Chicks (Beats 1 & 3)',
-        subtitle: 'Upgrades Beats 1 & 3 to Pedal (✕) — Diffuse Band d → 2d & Clamps Open Hats!',
-        description: 'Sprays 360° diffuse shrapnel outward from inner ring d to outer ring 2d — and contracts ringing Open hats onto d!',
-        previewSteps: [0, 4],
-        previewCells: { 0: 'p', 4: 'p' },
-        apply(game) {
-          addCells(game.tracks.hihat, [
-            [0, 'p'],
-            [4, 'p']
-          ]);
-        }
-      });
-    }
-
-    if (h0[7] !== 'o') {
-      evolutionCards.push({
-        id: 'evo_hat_open_4and',
-        group: 'hihat',
-        priority: 8,
-        weapon: 'hihat',
-        color: WEAPON_DEFS.hihat.color,
-        badge: 'OPEN (0 → 2d) → CLAMP (2d → d)',
-        title: 'Open Hi-Hat Burst (4-&)',
-        subtitle: 'Sprays 0 → 2d Diffuse Shrapnel on "4-&" → Contracts onto Ring d on Beat 1!',
-        description: 'Diffuses 360° shrapnel out to 2d on 4-&, then contracts sharply inward onto ring d when closed on Beat 1!',
-        previewSteps: [7],
-        previewCells: { 7: 'o' },
-        apply(game) {
-          addCells(game.tracks.hihat, [[7, 'o']]);
-          if (!isCellActive(game.tracks.hihat.bars[0][0])) {
-            addCells(game.tracks.hihat, [[0, 'c']]);
-          }
-        }
-      });
-    } else if (h0[3] !== 'o') {
-      evolutionCards.push({
-        id: 'evo_hat_open_2and',
-        group: 'hihat',
-        priority: 7,
-        weapon: 'hihat',
-        color: WEAPON_DEFS.hihat.color,
-        badge: 'DOUBLE OPEN → CLAMP',
-        title: 'Second Open Hi-Hat Burst (2-&)',
-        subtitle: 'Sprays 0 → 2d Diffuse Shrapnel on "2-&" → Contracts to Ring d on Beat 3!',
-        description: 'Adds a second 0 → 2d diffuse open burst on 2-& that contracts cleanly onto inner ring d on Beat 3.',
-        previewSteps: [3],
-        previewCells: { 3: 'o' },
-        apply(game) {
-          addCells(game.tracks.hihat, [[3, 'o']]);
-          if (!isCellActive(game.tracks.hihat.bars[0][4])) {
-            addCells(game.tracks.hihat, [[4, 'c']]);
-          }
-        }
-      });
-    }
+      })
+    );
   }
 
-  if (ride.unlocked) {
-    if (!isCellActive(r0[3]) || !isCellActive(r0[7])) {
-      evolutionCards.push({
-        id: 'evo_ride_spang',
-        group: 'ride',
-        priority: 9,
-        weapon: 'ride',
-        color: WEAPON_DEFS.ride.color,
-        badge: 'EVOLVE RIDE • JAZZ CADENCE',
-        title: 'Frost Ride Bow Skip-Notes (2-& & 4-&)',
-        subtitle: 'Adds Wide Icy Bow Fans on "2-&" & "4-&" → Faster Crowd Chills!',
-        description: 'Completes the classic "ding, ding-a-ding" ride bow cadence and spreads frost across waves.',
-        previewSteps: [3, 7],
-        apply(game) {
-          addCells(game.tracks.ride, [
-            [3, '1'],
-            [7, '1']
-          ]);
-        }
-      });
-    }
-
-    if (!isRideBellCell(r0[0]) || !isRideBellCell(r0[4])) {
-      evolutionCards.push({
-        id: 'evo_ride_bell_downbeats',
-        group: 'ride',
-        priority: 9,
-        weapon: 'ride',
-        color: '#d8fbff',
-        badge: 'RIDE BELL • TIGHT FOCUS (▲)',
-        title: 'Ride Bell Downbeats (▲ on 1 & 3)',
-        subtitle: 'Turns Beats 1 & 3 into Cutting Bell Pings — Tight Crystal Focus!',
-        description:
-          'Bow stays wide on 2 & 4 while Bell (▲) fires tight, high-speed crystal lances on 1 & 3 to rapidly Freeze Brutes & Orbiters!',
-        previewSteps: [0, 4],
-        previewCells: { 0: 'b', 4: 'b' },
-        apply(game) {
-          addCells(game.tracks.ride, [
-            [0, 'b'],
-            [4, 'b']
-          ]);
-        }
-      });
-    }
-
-    if (!isRideBellCell(r0[3]) || !isRideBellCell(r0[7])) {
-      evolutionCards.push({
-        id: 'evo_ride_bell_latin',
+  if (ride.unlocked && (!isRideBellCell(r0[3]) || !isRideBellCell(r0[7]))) {
+    pool.push(
+      makeCard('rare', {
+        id: 'ride_bell_latin',
         group: 'ride',
         priority: 8,
         weapon: 'ride',
-        color: '#d8fbff',
-        badge: 'RIDE BELL • LATIN / FUNK (▲)',
+        badge: 'RIDE BELL • LATIN / SONGO (▲)',
         title: 'Syncopated Ride Bell (▲ on 2-& & 4-&)',
-        subtitle: 'Adds Cutting Offbeat Bell Pings on "2-&" & "4-&"!',
-        description:
-          'Sharp Songo / Latin ride bell accents on the offbeats — tight concentrated frost darts between your wide Bow fans!',
+        subtitle: 'Sharp Offbeat Bell Pings — Tight Frost Lances!',
+        description: 'Unlocks Songo / Latin Bell grooves and rapid offbeat Freezes (+25% on timed tap!).',
         previewSteps: [3, 7],
         previewCells: { 3: 'b', 7: 'b' },
         apply(game) {
@@ -642,637 +1165,412 @@ export function generateUpgradeChoices(state: UpgradeContext): UpgradeCard[] {
             [7, 'b']
           ]);
         }
-      });
-    }
+      })
+    );
   }
 
-  if (hasKick && !hasDoubleKick && bonusesWon >= 2 && kickCount >= 2) {
-    evolutionCards.push({
-      id: 'evo_double_kick',
-      group: 'kick',
-      priority: 8,
-      weapon: 'kick',
-      color: WEAPON_DEFS.kick.color,
-      badge: 'RATCHET • DOUBLE PEDAL (2×)',
-      title: 'Double Bass Pedal (2× on 3)',
-      subtitle: 'Upgrades Beat 3 Kick Into a 16th-Note Doublet (▮▮) on the Grid!',
-      description: 'Splits your Beat-3 Kick cell into a rapid double-pedal pulse right on the grid!',
-      previewSteps: [4],
-      previewCells: { 4: '2' },
-      apply(game) {
-        const targetStep = isCellActive(game.tracks.kick.bars[0][5]) ? 5 : 4;
-        addCells(game.tracks.kick, [[targetStep, '2']]);
-      }
-    });
-  }
-
-  if (hasSnare && !hasGhostSnares && bonusesWon >= 2) {
-    evolutionCards.push({
-      id: 'evo_ghost_snares',
-      group: 'feel',
-      priority: 8,
-      weapon: 'snare',
-      color: WEAPON_DEFS.snare.color,
-      badge: 'SNARE ARTICULATION • GHOST NOTES',
-      title: '16th-Note Ghost Snares (g)',
-      subtitle: 'Soft Off-16th Taps → Broad, Wide-Radius Low-Damage Snare Pulses!',
-      description:
-        'Keeps every main snare crack intact while weaving soft, wide-diameter ghost pulses between beats on 1-&, 2-&, and 3-&.',
-      previewSteps: [1, 3, 5],
-      previewCells: { 1: 'g', 3: 'g', 5: 'g' },
-      apply(game) {
-        for (const s of [1, 3, 5]) {
-          for (let b = 0; b < BARS_PER_PHRASE; b++) {
-            const cur = game.tracks.snare.bars[b][s];
-            if (!cur) game.tracks.snare.bars[b][s] = 'g';
-            else if (cur === '1') game.tracks.snare.bars[b][s] = '1g';
-          }
+  if (!lotom.unlocked) {
+    pool.push(
+      makeCard('rare', {
+        id: 'unlock_lotom',
+        group: 'lotom',
+        priority: 8,
+        weapon: 'lotom',
+        badge: 'UNLOCK • FLOOR TOM',
+        title: 'Floor Tom Cannonball (4-&)',
+        subtitle: 'Heavy Booming Quake Ricochet on "4-&"',
+        description: 'Deep acoustic floor tom blasting AoE shockwaves on every bounce!',
+        previewSteps: [7],
+        apply(game) {
+          addCells(game.tracks.lotom, [[7, '1']]);
         }
-      }
-    });
+      })
+    );
   }
 
-  if (hasTimekeeper && bonusesWon >= 2 && swing < 0.15) {
-    evolutionCards.push({
-      id: 'feel_add_pocket_swing',
-      group: 'swing',
-      priority: 7,
-      weapon: null,
-      color: '#00e5ff',
-      badge: 'FEEL SHIFT • POCKET',
-      title: 'Add Groove Pocket (28% Swing)',
-      subtitle: 'Gently Swings "&" Offbeats — Keeps Every Note You Built!',
-      description: 'Bends your offbeats slightly late for a warm Funk / Hip-Hop pocket.',
-      apply(game) {
-        game.setSwingAmount(0.28);
-      }
-    });
-
-    evolutionCards.push({
-      id: 'feel_add_jazz_swing',
-      group: 'swing',
-      priority: 7,
-      weapon: null,
-      color: '#ffe047',
-      badge: 'FEEL SHIFT • SWING',
-      title: 'Swing Your Beat (62% Shuffle)',
-      subtitle: 'Bends "&" Offbeats into Classic Swing — Keeps All Notes!',
-      description: 'Transforms your exact custom beat into a bouncy Jazz/Blues shuffle (+24% offbeat damage)!',
-      apply(game) {
-        game.setSwingAmount(0.62);
-      }
-    });
+  if (swing < 0.45) {
+    pool.push(
+      makeCard('rare', {
+        id: 'groove_full_swing',
+        group: 'swing',
+        priority: 7,
+        weapon: null,
+        badge: 'GROOVE FEEL • SWING',
+        title: 'Full Jazz Swing (54%)',
+        subtitle: 'Triplet Jazz Shuffle + +18% All Offbeat Power',
+        description: 'Unlocks Jazz Spang-a-Lang, Blues Shuffle & Big Band Shout grooves!',
+        apply(game) {
+          game.setSwingAmount(0.54);
+          game.player.globalDamageMult += 0.14;
+        }
+      })
+    );
   }
 
-  // ==================== STAGE 3: NEW WEAPONS & PREREQUISITE-GATED FILLS ====================
-  const accentCards: UpgradeCard[] = [];
-
-  if (!china.unlocked && bonusesWon >= 1) {
-    accentCards.push({
-      id: 'unlock_china',
-      group: 'china',
-      priority: 9,
-      weapon: 'china',
-      color: WEAPON_DEFS.china.color,
-      badge: 'NEW CYMBAL • FLAME ARC',
-      title: 'Unlock China Flame Arc (B1 & B3)',
-      subtitle: 'Swells to Max Arc Width at Your Aim Depth & Ignites Crowds!',
-      description:
-        'Roaring China cymbal firing a depth-peaking flame crescent on Beat 3 of Bars 1 & 3 that burns enemies over time!',
-      previewSteps: [4],
-      previewBarLabel: 'B1 & B3',
-      apply(game) {
-        addCells(game.tracks.china, [[4, '1']], [0, 2]);
-      }
-    });
+  // ==================== EPIC (PURPLE) — Phrase Flairs & Bar-4 Fills ====================
+  if (hasRim && !hasBar2RimFlair) {
+    pool.push(
+      makeCard('epic', {
+        id: 'flair_bar2_rim',
+        group: 'flair',
+        priority: 8,
+        weapon: 'snare',
+        badge: 'BAR-2 FLAIR • RIMSHOT ◆◆',
+        title: 'Bar-2 Rimshot Flair (1-& & 3-&)',
+        subtitle: 'Writes Syncopated ◆ & ◆◆ Rimshot Spray onto Bar 2!',
+        description: 'Gives Bar 2 its own distinct syncopated rimshot crack across the 4-bar phrase.',
+        previewSteps: [1, 5],
+        previewCells: { 1: 'r', 5: 'r2' },
+        previewBarLabel: 'BAR 2 ONLY',
+        apply(game) {
+          game.tracks.snare.rimUnlocked = true;
+          addCells(
+            game.tracks.snare,
+            [
+              [1, 'r'],
+              [5, 'r2']
+            ],
+            [1]
+          );
+        }
+      })
+    );
   }
 
-  if (!splash.unlocked && bonusesWon >= 1) {
-    accentCards.push({
-      id: 'unlock_splash',
-      group: 'splash',
-      priority: 9,
-      weapon: 'splash',
-      color: WEAPON_DEFS.splash.color,
-      badge: 'NEW CYMBAL • BEAT GRENADE',
-      title: 'Unlock Splash Grenade (2-& & 4-&)',
-      subtitle: 'Lobbed 1 Beat Early Straight to Your Aim Reticle Depth!',
-      description: 'Lobs an arcing grenade right to your aim depth with a countdown ring that explodes on the Splash beat!',
-      previewSteps: [3, 7],
-      apply(game) {
-        addCells(game.tracks.splash, [
-          [3, '1'],
-          [7, '1']
-        ]);
-      }
-    });
+  if (splash.unlocked && !hasBar3SplashFlair) {
+    pool.push(
+      makeCard('epic', {
+        id: 'flair_bar3_splash',
+        group: 'flair',
+        priority: 8,
+        weapon: 'splash',
+        badge: 'BAR-3 FLAIR • SPLASH BOMB',
+        title: 'Bar-3 Splash Accent (Beat 4)',
+        subtitle: 'Writes Extra Tap-Placed Splash Blast onto Bar 3 (+20% DMG)',
+        description: 'Adds a high-impact Bar-3 turnaround blast — tap on Beat 4 to place + +25% bonus!',
+        previewSteps: [6],
+        previewBarLabel: 'BAR 3 ONLY',
+        apply(game) {
+          addCells(game.tracks.splash, [[6, '1']], [2]);
+          game.tracks.splash.damageBonus += 0.2;
+        }
+      })
+    );
   }
 
-  if (!midtom.unlocked && bonusesWon >= 1) {
-    accentCards.push({
-      id: 'unlock_midtom',
-      group: 'midtom',
-      priority: 9,
-      weapon: 'midtom',
-      color: WEAPON_DEFS.midtom.color,
-      badge: 'NEW TOM • SPLITTING BOUNCE',
-      title: 'Unlock Mid Tom (2-& & 4-&)',
-      subtitle: 'Bouncy Mid-Tom Orb that SPLITS Into 2 Orbs on Bounce!',
-      description: 'Ricochets off the first enemy and forks into two separate bouncing orbs tearing through swarms!',
-      previewSteps: [3, 7],
-      apply(game) {
-        addCells(game.tracks.midtom, [
-          [3, '1'],
-          [7, '1']
-        ]);
-      }
-    });
-  }
-
-  if (!crash.unlocked && bonusesWon >= 1) {
-    accentCards.push({
-      id: 'unlock_crash',
-      group: 'crash',
-      priority: 8,
-      weapon: 'crash',
-      color: WEAPON_DEFS.crash.color,
-      badge: 'BAR-1 & 3 FLAIR • MELEE CLEAVE',
-      title: 'Unlock Crash Cleave (B1 & B3)',
-      subtitle: 'Wide Golden Melee Slash on Beat 1 of Bars 1 & 3!',
-      description: 'Crashes down across a huge golden melee arc at the top of Bars 1 and 3 — visible right on the 4-bar grid.',
-      previewSteps: [0],
-      previewBarLabel: 'B1 & B3',
-      apply(game) {
-        addCells(game.tracks.crash, [[0, '1']], [0, 2]);
-      }
-    });
-  }
-
-  if (hasSnare && !hasRim && bonusesWon >= 1) {
-    accentCards.push({
-      id: 'unlock_rim',
-      group: 'rim',
-      priority: 9,
-      weapon: 'snare',
-      color: '#7be8ff',
-      badge: 'SNARE ARTICULATION • RIMSHOT ◆',
-      title: 'Snare Rimshot Shrapnel (1-& & 3-&)',
-      subtitle: 'Adds Rimshot Cracks (◆) on Your Snare Row → Tight Shrapnel Spray!',
-      description:
-        'Breaks your Snare shot into a tight, punchy cyan-white shrapnel burst on 1-& & 3-& — directly on the SNARE grid row!',
-      previewSteps: [1, 5],
-      previewCells: { 1: 'r', 5: 'r' },
-      apply(game) {
-        game.tracks.snare.rimUnlocked = true;
-        addCells(game.tracks.snare, [
-          [1, 'r'],
-          [5, 'r']
-        ]);
-      }
-    });
-  }
-
-  if (!hitom.unlocked && bonusesWon >= 2) {
-    accentCards.push({
-      id: 'unlock_hitom',
-      group: 'hitom',
-      priority: 8,
-      weapon: 'hitom',
-      color: WEAPON_DEFS.hitom.color,
-      badge: 'NEW TOM • PINBALL RICOCHET',
-      title: 'Unlock High Tom (3-&)',
-      subtitle: 'Ultra-Fast Rack Tom • 7-Bounce Pinball Ricochet Orb',
-      description: 'Zips at blazing speed across up to 7 enemies with crackling violet bounce arcs.',
-      previewSteps: [5],
-      apply(game) {
-        addCells(game.tracks.hitom, [[5, '1']]);
-      }
-    });
-  }
-
-  if (!lotom.unlocked && bonusesWon >= 2) {
-    accentCards.push({
-      id: 'unlock_lotom',
-      group: 'lotom',
-      priority: 8,
-      weapon: 'lotom',
-      color: WEAPON_DEFS.lotom.color,
-      badge: 'NEW TOM • HEAVY PUSHBACK',
-      title: 'Unlock Floor Tom (4-&)',
-      subtitle: 'Slow Booming Cannonball • Massive Quake Shove on Every Bounce!',
-      description: 'Slow, heavy floor-tom orb that sends crowds flying backward with shockwave shoves on every impact!',
-      previewSteps: [7],
-      apply(game) {
-        addCells(game.tracks.lotom, [[7, '1']]);
-      }
-    });
-  }
-
-  if (hasRim && !hasBar2RimFlair && bonusesWon >= 2) {
-    accentCards.push({
-      id: 'flair_bar2_rim',
-      group: 'flair',
-      priority: 8,
-      weapon: 'snare',
-      color: '#7be8ff',
-      badge: 'BAR-2 FLAIR • RIMSHOT DOUBLET',
-      title: 'Bar-2 Rimshot Flair (◆◆ on 3-&)',
-      subtitle: 'Writes a 16th-Note Rimshot Shrapnel Doublet on Bar 2 Exclusively!',
-      description: 'Upgrades your Snare Rimshot on Bar 2 with a razor-sharp double shrapnel spray — visible live on Bar 2!',
-      previewSteps: [1, 5],
-      previewCells: { 1: 'r', 5: 'r2' },
-      previewBarLabel: 'BAR 2',
-      apply(game) {
-        setTrackCell(game.tracks.snare, 1, 'r', [1]);
-        setTrackCell(game.tracks.snare, 5, 'r2', [1]);
-      }
-    });
-  }
-
-  if (splash.unlocked && !hasBar3SplashFlair && bonusesWon >= 2) {
-    accentCards.push({
-      id: 'flair_bar3_splash',
-      group: 'flair',
-      priority: 8,
-      weapon: 'splash',
-      color: WEAPON_DEFS.splash.color,
-      badge: 'BAR-3 FLAIR • GRENADE BUILD',
-      title: 'Bar-3 Splash Bomb Flair (Beat 4)',
-      subtitle: 'Writes a Bar-3 Beat-4 Splash Grenade Leading Into Your Bar-4 Fill!',
-      description: 'Automatically lobs a Splash Grenade on Bar-3 Beat 3 that detonates on Beat 4 right before Bar 4!',
-      previewSteps: [6],
-      previewBarLabel: 'BAR 3',
-      apply(game) {
-        setTrackCell(game.tracks.splash, 6, '1', [2]);
-      }
-    });
-  }
-
-  // ==================== STRICTLY PREREQUISITE-GATED BAR-4 FILLS ====================
-  if (bonusesWon >= 1) {
-    if (hasSnare && activeBar4Fill !== 'snare') {
-      accentCards.push({
+  if (hasSnare && activeBar4Fill !== 'snare') {
+    pool.push(
+      makeCard('epic', {
         id: 'fill_bar4_snare',
         group: 'fill',
-        priority: activeBar4Fill === 'none' ? 8 : 5,
+        priority: 8,
         weapon: 'snare',
-        color: WEAPON_DEFS.snare.color,
-        badge: 'BAR-4 FILL • 2× & TRIPLET ROLL',
-        title: 'Bar-4 Crescendo Snare Roll',
-        subtitle: 'Bar 4 (3-&: 2×, 4: 2×, 4-&: 3× Triplet!) • Visible on Grid',
-        description: 'Writes a building doublet-to-triplet Snare roll onto Bar 4 launching straight into Bar 1!',
+        badge: 'BAR-4 FILL • SNARE ROLL',
+        title: 'Bar-4 Snare Roll (2× · 2× · 3×)',
+        subtitle: 'Writes a 16th-to-Triplet Snare Machine-Gun Roll onto Bar 4!',
+        description: 'Unleashes rapid piercing snare bolts across the final 2 beats of every 4-bar phrase.',
         previewSteps: [5, 6, 7],
         previewCells: { 5: '2', 6: '2', 7: '3' },
         previewBarLabel: 'BAR 4',
         apply(game) {
           game.applyBar4Fill('snare');
         }
-      });
-    }
+      })
+    );
+  }
 
-    if (hasSnare && hasRim && activeBar4Fill !== 'flam') {
-      accentCards.push({
+  if (hasSnare && hasRim && activeBar4Fill !== 'flam') {
+    pool.push(
+      makeCard('epic', {
         id: 'fill_bar4_flam',
         group: 'fill',
-        priority: activeBar4Fill === 'none' ? 9 : 6,
+        priority: 8,
         weapon: 'snare',
-        color: '#7be8ff',
-        badge: 'BAR-4 FILL • FLAM & RIM BREAK',
+        badge: 'BAR-4 FILL • FLAM BREAK',
         title: 'Bar-4 Flam & Rimshot Break',
-        subtitle: 'Requires Snare Rimshot • Flams (FL) + Rimshot Shrapnel (◆◆)!',
-        description: 'Writes Snare Flams on Beats 3 & 4-& interlaced with Rimshot shrapnel bursts right on your Snare row on Bar 4!',
+        subtitle: 'Flams + ◆◆ Rimshot Sprays across Bar 4!',
+        description: 'Writes a cracking jazz/funk Flam & Rimshot breakdown directly onto Bar 4.',
         previewSteps: [4, 5, 6, 7],
         previewCells: { 4: 'f', 5: 'r2', 6: 'r', 7: 'f' },
         previewBarLabel: 'BAR 4',
         apply(game) {
           game.applyBar4Fill('flam');
         }
-      });
-    }
+      })
+    );
+  }
 
-    if (unlockedToms.length >= 2) {
-      const is3Tom = unlockedToms.length === 3;
-      const alreadyHasFull3Tom =
-        activeBar4Fill === 'toms' &&
-        is3Tom &&
-        tracks.hitom.bars[3][4] === '2' &&
-        tracks.midtom.bars[3][5] === '2' &&
-        tracks.lotom.bars[3][7] === '3';
-
-      if (!alreadyHasFull3Tom) {
-        const tomNames = unlockedToms.map((id) => WEAPON_DEFS[id].shortName).join(' → ');
-        accentCards.push({
-          id: is3Tom ? 'fill_bar4_toms_3' : 'fill_bar4_toms_2',
-          group: 'fill',
-          priority: activeBar4Fill === 'none' ? 9 : 7,
-          weapon: unlockedToms[0],
-          color: WEAPON_DEFS[unlockedToms[0]].color,
-          badge: is3Tom ? 'BAR-4 FILL • 3-TOM MASTER' : 'BAR-4 FILL • 2-TOM CASCADE',
-          title: is3Tom ? 'Bar-4 3-Tom Master Cascade' : 'Bar-4 Tom Cascade Fill',
-          subtitle: `Bar 4: ${tomNames} (2× Doublets → 3× Triplet Finale!)`,
-          description: `Writes a descending ${is3Tom ? '3-tom' : '2-tom'} bounce roll directly onto Bar 4 using your unlocked Toms!`,
-          previewSteps: [4, 5, 6, 7],
-          previewCells: { 4: '2', 5: is3Tom ? '2' : '1', 6: is3Tom ? '1' : '2', 7: '3' },
-          previewBarLabel: 'BAR 4',
-          apply(game) {
-            game.applyBar4Fill('toms');
-          }
-        });
-      }
-    }
-
-    if (hihat.unlocked && china.unlocked && splash.unlocked && activeBar4Fill !== 'cymbal') {
-      accentCards.push({
-        id: 'fill_bar4_cymbal',
-        group: 'fill',
-        priority: activeBar4Fill === 'none' ? 9 : 7,
-        weapon: 'china',
-        color: WEAPON_DEFS.china.color,
-        badge: 'BAR-4 FILL • CYMBAL FIREWORKS',
-        title: 'Bar-4 Cymbal Fireworks Fill',
-        subtitle: 'Requires Hat + China + Splash • Open ○ → Clamp ✕ + Flame → Bomb!',
-        description:
-          'Writes an Open Hi-Hat swell on 3, Pedal Clamp + China Flame Arc on 4, and Splash Bomb on 4-& onto Bar 4!',
-        previewSteps: [4, 6, 7],
-        previewCells: { 4: 'o', 6: 'p', 7: '1' },
-        previewBarLabel: 'BAR 4',
-        apply(game) {
-          game.applyBar4Fill('cymbal');
-        }
-      });
-    }
-
-    if (hasKick && hasSnare && activeBar4Fill !== 'double') {
-      accentCards.push({
+  if (hasKick && hasSnare && activeBar4Fill !== 'double') {
+    pool.push(
+      makeCard('epic', {
         id: 'fill_bar4_double',
         group: 'fill',
-        priority: activeBar4Fill === 'none' ? 8 : 6,
+        priority: 8,
         weapon: 'kick',
-        color: WEAPON_DEFS.kick.color,
         badge: 'BAR-4 FILL • METAL GALLOP',
         title: 'Bar-4 Double-Bass Gallop',
-        subtitle: `Bar 4: Kick 2× · 2× · 3× Triplet + Snare Flam${china.unlocked ? ' + China!' : '!'}`,
-        description: 'Writes a thundering double-bass & triplet kick breakdown directly onto Bar 4!',
+        subtitle: 'Kick 2× · 2× · 3× Triplet + Snare Flam on Bar 4!',
+        description: 'Thundering metal double-bass breakdown directly on Bar 4.',
         previewSteps: [4, 5, 6, 7],
         previewCells: { 4: '2', 5: '2', 6: '3', 7: 'f' },
         previewBarLabel: 'BAR 4',
         apply(game) {
           game.applyBar4Fill('double');
         }
-      });
-    }
+      })
+    );
+  }
 
-    if (hasKick && hasSnare && hasRim && unlockedToms.length >= 1 && activeBar4Fill !== 'linear') {
-      accentCards.push({
+  // ==================== LEGENDARY (GOLD) — Master Fills & Sculpt Grid ====================
+  if (unlockedToms.length >= 2 && activeBar4Fill !== 'toms') {
+    const is3Tom = unlockedToms.length === 3;
+    pool.push(
+      makeCard('legendary', {
+        id: 'fill_bar4_toms',
+        group: 'fill',
+        priority: 9,
+        weapon: unlockedToms[0],
+        badge: is3Tom ? 'BAR-4 FILL • 3-TOM MASTER' : 'BAR-4 FILL • TOM CASCADE',
+        title: is3Tom ? 'Bar-4 3-Tom Master Cascade' : 'Bar-4 Tom Cascade Fill',
+        subtitle: 'Descending Doublet-to-Triplet Tom Roll on Bar 4!',
+        description: 'Fills the arena with a cascading multi-tom ricochet roll at the end of every phrase.',
+        previewSteps: [4, 5, 6, 7],
+        previewCells: { 4: '2', 5: is3Tom ? '2' : '1', 6: is3Tom ? '1' : '2', 7: '3' },
+        previewBarLabel: 'BAR 4',
+        apply(game) {
+          game.applyBar4Fill('toms');
+        }
+      })
+    );
+  }
+
+  if (hihat.unlocked && china.unlocked && splash.unlocked && activeBar4Fill !== 'cymbal') {
+    pool.push(
+      makeCard('legendary', {
+        id: 'fill_bar4_cymbal',
+        group: 'fill',
+        priority: 9,
+        weapon: 'china',
+        badge: 'BAR-4 FILL • CYMBAL FIREWORKS',
+        title: 'Bar-4 Cymbal Fireworks Fill',
+        subtitle: 'Open ○ → Pedal ✕ + China Flame → Splash Bomb on Bar 4!',
+        description: 'Explosive multi-cymbal Bar-4 finale — time your taps for massive +25% chains!',
+        previewSteps: [4, 6, 7],
+        previewCells: { 4: 'o', 6: 'p', 7: '1' },
+        previewBarLabel: 'BAR 4',
+        apply(game) {
+          game.applyBar4Fill('cymbal');
+        }
+      })
+    );
+  }
+
+  if (hasKick && hasSnare && hasRim && unlockedToms.length >= 1 && activeBar4Fill !== 'linear') {
+    pool.push(
+      makeCard('legendary', {
         id: 'fill_bar4_linear',
         group: 'fill',
-        priority: activeBar4Fill === 'none' ? 9 : 7,
+        priority: 9,
         weapon: null,
-        color: '#ff4fd8',
-        badge: 'BAR-4 FILL • LINEAR GOSPEL CHOP',
-        title: 'Bar-4 Linear Funk Chop',
-        subtitle: 'Requires Kick + Snare Rimshot + Tom • Interlocking Zero-Overlap Chop!',
-        description:
-          'Writes a virtuoso linear fill across Kick, Ghost Snare, your unlocked Toms & Rimshot ◆◆ directly onto Bar 4!',
+        badge: 'BAR-4 FILL • LINEAR CHOP',
+        title: 'Bar-4 Linear Gospel Chop',
+        subtitle: 'Interlocking Kick · Ghost · Toms · Rimshot ◆◆ on Bar 4!',
+        description: 'Virtuoso zero-overlap linear fill written across your entire unlocked kit.',
         previewSteps: [4, 5, 6, 7],
         previewCells: { 4: '1', 5: '2', 6: '1', 7: 'r2' },
         previewBarLabel: 'BAR 4',
         apply(game) {
           game.applyBar4Fill('linear');
         }
-      });
-    }
+      })
+    );
   }
 
-  // ==================== STAGE 4: UNIVERSAL ENHANCERS ====================
-  const enhancerCards: UpgradeCard[] = [];
-
-  const bonusMap: Record<WeaponId, string> = {
-    kick: '+12% rear wave reach & +12% rear cushion shove (0 DMG utility).',
-    snare: '+42% piercing bolt power & wider bolt, wider Ghost pulse & +1 Rimshot pellet.',
-    hihat: '+8% wider d & 2d rings, +2 diffuse shards & +24% ring/clamp damage.',
-    ride: '+1 extra Frost crystal dart per Bow/Bell volley & +24% damage.',
-    crash: 'Wider golden melee cleave arc & +30% damage.',
-    china: 'Wider traveling flame arc, hotter burn DPS & longer ignite duration.',
-    splash: '+16% grenade blast radius & +28% AoE explosion damage.',
-    hitom: '+2 extra rapid ricochet bounces & +25% damage.',
-    midtom: '+1 extra bounce on split orbs & +26% damage.',
-    lotom: '+16% quake bounce radius, +1 bounce & +28% damage.'
-  };
-
-  for (const id of shuffle(unlockedWeapons)) {
-    const track = tracks[id];
-    const def = WEAPON_DEFS[id];
-    const nextLv = track.level + 1;
-    enhancerCards.push({
-      id: `level_${id}_${nextLv}`,
-      group: 'power',
-      weapon: id,
-      color: def.color,
-      badge: `OVERDRIVE LV.${nextLv}`,
-      title: `Overdrive ${def.name}`,
-      subtitle: `Level ${track.level} → ${nextLv} • Powers up all ${def.shortName} hits`,
-      description: bonusMap[id],
-      apply(game) {
-        game.tracks[id].level += 1;
-      }
-    });
-  }
-
-  if (bpm < 170) {
-    enhancerCards.push({
-      id: `tempo_${bpm}`,
-      group: 'tempo',
-      priority: 8,
-      weapon: null,
-      color: '#ff4fd8',
-      badge: 'TEMPO UP',
-      title: 'Tempo +10 BPM',
-      subtitle: `${bpm} BPM → ${bpm + 10} BPM`,
-      description:
-        'Accelerates your entire custom groove without altering a single note — unlocks Punk, House, Techno & Breakbeat tempos!',
-      apply(game) {
-        game.setBpm(game.bpm + 10);
-      }
-    });
-  }
-
-  if (swing < 0.15) {
-    enhancerCards.push({
-      id: 'groove_pocket_swing',
-      group: 'swing',
-      priority: 8,
-      weapon: null,
-      color: '#00e5ff',
-      badge: 'FEEL SHIFT • POCKET',
-      title: 'Groove Pocket (28% Swing)',
-      subtitle: 'Gently Swings "&" Offbeats — Keeps Every Note!',
-      description: 'Bends your offbeats late for Funk, Boom-Bap, and Neo-Soul pocket grooves.',
-      apply(game) {
-        game.setSwingAmount(0.28);
-      }
-    });
-    enhancerCards.push({
-      id: 'groove_full_swing',
-      group: 'swing',
-      priority: 8,
-      weapon: null,
-      color: '#ffe047',
-      badge: 'FEEL SHIFT • JAZZ SWING',
-      title: 'Full Triplet Swing (62%)',
-      subtitle: 'Classic Jazz & Blues Shuffle — Keeps Every Note!',
-      description: 'Transforms your exact custom beat into bouncy triplet swing (+24% offbeat damage)!',
-      apply(game) {
-        game.setSwingAmount(0.62);
-      }
-    });
-  } else if (swing < 0.5) {
-    enhancerCards.push({
-      id: 'groove_deep_swing',
-      group: 'swing',
-      priority: 8,
-      weapon: null,
-      color: '#ffe047',
-      badge: 'FEEL SHIFT • FULL SWING',
-      title: 'Deepen to Full Swing (62%)',
-      subtitle: 'Pushes Groove Pocket into Full Jazz / Blues Swing!',
-      description: 'Keeps every note intact while bending offbeats into full triplet swing (+24% offbeat damage).',
-      apply(game) {
-        game.setSwingAmount(0.62);
-      }
-    });
-  }
-
+  // Sculpt a Grid Step (Legendary precision builder!)
   if (unlockedWeapons.length > 0) {
-    const id = unlockedWeapons[Math.floor(Math.random() * unlockedWeapons.length)];
-    const def = WEAPON_DEFS[id];
-    enhancerCards.push({
-      id: `sculpt_${id}`,
-      group: 'freestyle',
-      priority: 7,
-      weapon: id,
-      color: def.color,
-      badge: 'SCULPT BEAT',
-      title: `Sculpt ${def.shortName} Grid`,
-      subtitle: def.quadState
-        ? 'Cycle ANY beat (Off → · → ·· → ○ → ✕) on 1 & 2 & 3 & 4 &'
-        : id === 'snare'
-          ? 'Cycle ANY beat (Off → 1× → Rim ◆ → Ghost g → 2× → 3×)'
-          : 'Toggle or Ratchet ANY beat (Off → 1× → 2× → 3× → Off)',
-      description: `Add, double, triplet, or clear a ${def.name} step to craft exact Discography grooves!`,
-      requiresStepPick: true,
-      allowToggleAny: true,
-      applyAtStep(game, stepIndex) {
-        const t = game.tracks[id];
-        const cur = t.bars[0][stepIndex];
-        if (def.quadState) {
-          const cycle: CellValue[] = [null, 'c', 'c2', 'o', 'p'];
-          const next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
-          setTrackCell(t, stepIndex, next, ALL_BARS);
-        } else if (id === 'snare') {
-          const cycle: CellValue[] = [null, '1', 'r', 'g', '2', '3'];
-          const idx = cycle.indexOf(cur);
-          const next = idx === -1 ? null : cycle[(idx + 1) % cycle.length];
-          if (next === 'r') t.rimUnlocked = true;
-          setTrackCell(t, stepIndex, next, ALL_BARS);
-        } else if (id === 'ride') {
-          const cycle: CellValue[] = [null, '1', 'b', '2', '3'];
-          const idx = cycle.indexOf(cur);
-          const next = idx === -1 ? null : cycle[(idx + 1) % cycle.length];
-          setTrackCell(t, stepIndex, next, ALL_BARS);
-        } else {
-          const cycle: CellValue[] = [null, '1', '2', '3'];
-          const idx = cycle.indexOf(cur);
-          const next = idx === -1 ? null : cycle[(idx + 1) % cycle.length];
-          setTrackCell(t, stepIndex, next, ALL_BARS);
+    const sculptId = unlockedWeapons[Math.floor(Math.random() * unlockedWeapons.length)];
+    const sDef = WEAPON_DEFS[sculptId];
+    pool.push(
+      makeCard('legendary', {
+        id: `sculpt_${sculptId}`,
+        group: 'freestyle',
+        priority: 8,
+        weapon: sculptId,
+        badge: 'SCULPT BEAT • CUSTOM GRID',
+        title: `Sculpt ${sDef.shortName} Grid`,
+        subtitle: sDef.quadState
+          ? 'Cycle ANY beat (Off → · → ·· → ○ → ✕) + +25% DMG'
+          : sculptId === 'snare'
+            ? 'Cycle ANY beat (Off → 1× → Rim ◆ → Ghost g → 2× → 3×) + +25% DMG'
+            : sculptId === 'ride'
+              ? 'Cycle ANY beat (Off → Bow → Bell ▲ → 2× → 3×) + +25% DMG'
+              : 'Toggle or Ratchet ANY beat (Off → 1× → 2× → 3×) + +25% DMG',
+        description: `Craft exact Discography grooves by editing any ${sDef.shortName} step + permanent +25% power!`,
+        requiresStepPick: true,
+        allowToggleAny: true,
+        applyAtStep(game, stepIndex) {
+          const t = game.tracks[sculptId];
+          t.damageBonus += 0.25;
+          const cur = t.bars[0][stepIndex];
+          if (sDef.quadState) {
+            const cycle: CellValue[] = [null, 'c', 'c2', 'o', 'p'];
+            const next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
+            setTrackCell(t, stepIndex, next, ALL_BARS);
+          } else if (sculptId === 'snare') {
+            const cycle: CellValue[] = [null, '1', 'r', 'g', '2', '3'];
+            const idx = cycle.indexOf(cur);
+            const next = idx === -1 ? null : cycle[(idx + 1) % cycle.length];
+            if (next === 'r') t.rimUnlocked = true;
+            setTrackCell(t, stepIndex, next, ALL_BARS);
+          } else if (sculptId === 'ride') {
+            const cycle: CellValue[] = [null, '1', 'b', '2', '3'];
+            const idx = cycle.indexOf(cur);
+            const next = idx === -1 ? null : cycle[(idx + 1) % cycle.length];
+            setTrackCell(t, stepIndex, next, ALL_BARS);
+          } else {
+            const cycle: CellValue[] = [null, '1', '2', '3'];
+            const idx = cycle.indexOf(cur);
+            const next = idx === -1 ? null : cycle[(idx + 1) % cycle.length];
+            setTrackCell(t, stepIndex, next, ALL_BARS);
+          }
         }
-      }
-    });
+      })
+    );
   }
 
-  if (player.hp < player.maxHp * 0.72) {
-    enhancerCards.push({
-      id: 'heal_boost',
-      group: 'heal',
+  // ==================== DEDICATED DAMAGE, POWER, TEMPO & RECOVERY CARDS (ALL 5 RARITIES) ====================
+  const tierDef = RARITY_TIERS[targetRarity];
+  const pct = Math.round(tierDef.dmgBoost * 100);
+  const kitPct = Math.round(tierDef.dmgBoost * 55);
+  const grantsLevel = targetRarity === 'rare' || targetRarity === 'epic' || targetRarity === 'legendary';
+  const bpmGain = targetRarity === 'common' ? 4 : targetRarity === 'uncommon' ? 6 : targetRarity === 'rare' ? 8 : 10;
+
+  // 1. Targeted Weapon Damage / Power Upgrades (2 different unlocked weapons so choices stay rich!)
+  const shuffledOwned = shuffle(unlockedWeapons);
+  for (const id of shuffledOwned.slice(0, 2)) {
+    const def = WEAPON_DEFS[id];
+    const isKick = id === 'kick';
+    pool.push(
+      makeCard(targetRarity, {
+        id: `dmg_${targetRarity}_${id}`,
+        group: `dmg_${id}`,
+        priority: 6,
+        weapon: id,
+        badge: isKick ? 'KICK ENERGY' : 'WEAPON DAMAGE',
+        title: isKick
+          ? `${def.shortName} Energy +${pct}%${grantsLevel ? ' & Reach' : ''}`
+          : `${def.shortName} Power +${pct}%${grantsLevel ? ' & Lv.Up' : ''}`,
+        subtitle: isKick
+          ? `+${pct}% Bass Kick Energy Budget${grantsLevel ? ` (Lv.${tracks[id].level + 1})` : ''}`
+          : `+${pct}% ${def.shortName} Damage${grantsLevel ? ` + Level ${tracks[id].level + 1} Upgrade` : ''}`,
+        description: isKick
+          ? 'Increases the total pushback energy pool shared across your 300° Bass Kick arc.'
+          : `Tunes your ${def.name} harder without crowding your rhythm grid.`,
+        apply(game) {
+          game.tracks[id].damageBonus += tierDef.dmgBoost;
+          if (grantsLevel) {
+            game.tracks[id].level += 1;
+          }
+        }
+      })
+    );
+  }
+
+  // 2. Full-Kit Global Damage Tuning
+  pool.push(
+    makeCard(targetRarity, {
+      id: `kit_power_${targetRarity}`,
+      group: 'kit_power',
+      priority: 6,
       weapon: null,
-      color: '#52ff8a',
-      badge: 'RECOVERY',
-      title: 'Catch Your Breath',
-      subtitle: 'Restore +45 HP & +15 Max HP',
-      description: 'Repairs your shields and boosts movement speed slightly.',
+      badge: 'KIT TUNING • ALL DRUMS',
+      title: `Full Kit Power +${kitPct}%`,
+      subtitle: `Boosts Every Drum's Damage by +${kitPct}%`,
+      description: 'Clean universal damage scaling across your entire drum kit.',
       apply(game) {
-        game.player.maxHp += 15;
-        game.player.hp = Math.min(game.player.maxHp, game.player.hp + 45);
-        game.player.speed = Math.min(300, game.player.speed + 10);
+        game.player.globalDamageMult += kitPct / 100;
       }
+    })
+  );
+
+  // 3. Tempo Rush (if below 165 BPM)
+  if (bpm < 165) {
+    pool.push(
+      makeCard(targetRarity, {
+        id: `tempo_${targetRarity}`,
+        group: 'tempo',
+        priority: 5,
+        weapon: null,
+        badge: 'TEMPO RUSH',
+        title: `+${bpmGain} BPM (${bpm} → ${Math.min(176, bpm + bpmGain)})`,
+        subtitle: 'Faster Tempo = Higher Fire Rate for Every Drum!',
+        description: 'Speeds up the whole sequencer clock and tightens your groove energy.',
+        apply(game) {
+          game.setBpm(game.bpm + bpmGain);
+        }
+      })
+    );
+  }
+
+  // 4. Recovery / Shield Repair when hurt
+  if (player.hp < player.maxHp * 0.78) {
+    const healAmt = 30 + tierDef.rank * 12;
+    const maxHpGain = 8 + tierDef.rank * 4;
+    pool.push(
+      makeCard(targetRarity, {
+        id: `heal_${targetRarity}`,
+        group: 'heal',
+        priority: 7,
+        weapon: null,
+        badge: 'RECOVERY',
+        title: `Catch Your Breath (+${healAmt} HP)`,
+        subtitle: `Restore +${healAmt} HP & +${maxHpGain} Max HP`,
+        description: 'Repairs your shields and adds a small burst of movement speed.',
+        apply(game) {
+          game.player.maxHp += maxHpGain;
+          game.player.hp = Math.min(game.player.maxHp, game.player.hp + healAmt);
+          game.player.speed = Math.min(300, game.player.speed + 6);
+        }
+      })
+    );
+  }
+
+  // ==================== SMART 3-CARD SELECTION BY RARITY ====================
+  // Prefer cards matching targetRarity, mixing at least 1 rhythm card + 1 damage/tuning card when available!
+  const targetRank = tierDef.rank;
+  const sortByCloseness = (cards: UpgradeCard[]) =>
+    shuffle(cards).sort((a, b) => {
+      const da = Math.abs(RARITY_TIERS[a.rarity].rank - targetRank);
+      const db = Math.abs(RARITY_TIERS[b.rarity].rank - targetRank);
+      if (da !== db) return da - db;
+      return (b.priority ?? 0) - (a.priority ?? 0);
     });
-  }
 
-  // ==================== SMART 3-CARD SELECTION ====================
-  const allCards = [...foundationCards, ...evolutionCards, ...accentCards, ...enhancerCards];
-  const category = state.bonusCategory ?? null;
-
-  if (category) {
-    const matchesCategory = (c: UpgradeCard): boolean => {
-      if (category === 'kick') return c.weapon === 'kick';
-      if (category === 'snare') return c.weapon === 'snare';
-      if (category === 'hihat') return c.weapon === 'hihat';
-      if (category === 'cymbals') return c.weapon !== null && ['ride', 'china', 'crash', 'splash'].includes(c.weapon);
-      if (category === 'toms') return c.weapon !== null && ['hitom', 'midtom', 'lotom'].includes(c.weapon);
-      if (category === 'groove')
-        return ['tempo', 'swing', 'freestyle', 'heal', 'feel'].includes(c.group) || (c.group === 'fill' && !c.weapon);
-      return false;
-    };
-
-    const matching = shuffle(allCards.filter(matchesCategory)).sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
-    const selected: UpgradeCard[] = [];
-    for (const c of matching) {
-      if (selected.length >= 3) break;
-      if (!selected.includes(c)) selected.push(c);
-    }
-
-    for (const c of shuffle([...enhancerCards, ...allCards])) {
-      if (selected.length >= 3) break;
-      if (!selected.includes(c)) selected.push(c);
-    }
-    return selected;
-  }
+  const rhythmCards = sortByCloseness(
+    pool.filter((c) => !c.group.startsWith('dmg_') && c.group !== 'kit_power' && c.group !== 'heal')
+  );
+  const powerCards = sortByCloseness(
+    pool.filter((c) => c.group.startsWith('dmg_') || c.group === 'kit_power' || c.group === 'heal')
+  );
 
   const selected: UpgradeCard[] = [];
   const usedGroups = new Set<string>();
-
-  const pickOneFrom = (list: UpgradeCard[]): boolean => {
-    const candidates = shuffle(list).sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
-    for (const c of candidates) {
-      if (!usedGroups.has(c.group) && !selected.includes(c)) {
-        selected.push(c);
-        usedGroups.add(c.group);
-        return true;
-      }
+  const tryAdd = (list: UpgradeCard[], maxCount = 1): void => {
+    let added = 0;
+    for (const c of list) {
+      if (added >= maxCount || selected.length >= 3) break;
+      if (usedGroups.has(c.group) || selected.includes(c)) continue;
+      selected.push(c);
+      usedGroups.add(c.group);
+      added++;
     }
-    return false;
   };
 
-  if (bonusesWon <= 2) {
-    pickOneFrom(foundationCards.filter((c) => c.group === 'snare'));
-    pickOneFrom(foundationCards.filter((c) => c.group === 'kick'));
-    pickOneFrom(foundationCards.filter((c) => c.group === 'timekeeper'));
-    if (selected.length < 3) pickOneFrom(evolutionCards);
-    if (selected.length < 3) pickOneFrom(accentCards);
-    if (selected.length < 3) pickOneFrom(foundationCards);
-  } else {
-    pickOneFrom(evolutionCards);
-    pickOneFrom([...accentCards, ...foundationCards]);
-    pickOneFrom(enhancerCards);
-  }
-
-  const fallbackAll = shuffle([...evolutionCards, ...accentCards, ...foundationCards, ...enhancerCards]);
-  for (const c of fallbackAll) {
-    if (selected.length >= 3) break;
-    if (!selected.includes(c)) {
-      selected.push(c);
-    }
-  }
+  // Offer 2 rhythmic/beat cards + 1 dedicated damage/power card (or 1 rhythm + 2 power later when kit is full!)
+  const rhythmQuota = bonusesWon >= 8 ? 1 : 2;
+  tryAdd(rhythmCards, rhythmQuota);
+  tryAdd(powerCards, 3 - selected.length);
+  tryAdd(sortByCloseness(pool), 3 - selected.length);
 
   return selected;
 }

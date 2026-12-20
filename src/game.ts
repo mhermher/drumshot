@@ -5,7 +5,6 @@ import { DISCOGRAPHY, evaluateGrooves, loadDiscoveredGrooves, saveDiscoveredGroo
 import type {
   AudioStepEvent,
   Bar4FillId,
-  BonusCategoryId,
   BrushValue,
   CareerStats,
   CellValue,
@@ -16,6 +15,7 @@ import type {
   HomeTabId,
   InstrumentAudioType,
   PlayerState,
+  RarityId,
   ScheduledHit,
   TrackMap,
   UpgradeCard,
@@ -33,9 +33,9 @@ import {
   renderSequencerGrid,
   renderUpgradeModal
 } from './ui/templates';
-import { applyBar4FillPreset, generateUpgradeChoices } from './upgrades';
+import { applyBar4FillPreset, generateStarterDraftChoices, generateUpgradeChoices } from './upgrades';
 import {
-  BONUS_CATEGORIES,
+  RARITY_TIERS,
   WEAPON_DEFS,
   WEAPON_ORDER,
   createInitialLoadout,
@@ -47,6 +47,11 @@ import {
   isRimCell,
   setTrackCell
 } from './weapons';
+
+const DEFAULT_CYMBAL_DEPTH = 165;
+const CYMBAL_TAP_EARLY_MS = 165;
+const CYMBAL_TAP_LATE_MS = 145;
+const CYMBAL_TIMED_BONUS = 1.25;
 
 const FEEL_CYCLE: readonly FeelId[] = ['rock', 'funk', 'swing'];
 const FILL_CYCLE: readonly Bar4FillId[] = ['none', 'toms', 'snare', 'linear', 'flam', 'cymbal', 'double'];
@@ -75,7 +80,7 @@ type ProjectileKind =
 
 interface Enemy {
   kind: EnemyKind;
-  bonusCategory: BonusCategoryId | null;
+  bonusRarity: RarityId | null;
   bonusLabel: string;
   x: number;
   y: number;
@@ -271,6 +276,25 @@ interface FloatingText {
   maxLife: number;
 }
 
+interface TimedTap {
+  perfTime: number;
+  x: number;
+  y: number;
+  angle: number;
+  depth: number;
+  consumedBy: Set<string>;
+}
+
+interface RecentUntimedCymbal {
+  id: 'crash' | 'china' | 'splash' | 'ride';
+  perfTime: number;
+  level: number;
+  accentMult: number;
+  redeemed: boolean;
+  crescentRef?: CrescentWave;
+  rideRefs?: Projectile[];
+}
+
 interface DomRefs {
   hpFill: HTMLElement;
   hpText: HTMLElement;
@@ -333,11 +357,9 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
   kickPulse = 0;
   screenShake = 0;
 
-  keys = new Set<string>();
-  mouse = { x: 0, y: 0, down: false, active: false };
-  aimDistance = 175;
-  isTouchDevice = false;
-  moveTouch = { id: null as number | null, startX: 0, startY: 0, curX: 0, curY: 0, dx: 0, dy: 0 };
+  mouse = { x: 0, y: 0, clientX: 0, clientY: 0, down: false, active: false };
+  pendingTap: TimedTap | null = null;
+  recentUntimedCymbals: RecentUntimedCymbal[] = [];
   aimTouchId: number | null = null;
 
   player: PlayerState = {
@@ -346,12 +368,13 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     vx: 0,
     vy: 0,
     radius: 15,
-    speed: 210,
+    speed: 0,
     hp: 100,
     maxHp: 100,
     invulnTimer: 0,
     hitFlash: 0,
-    facingAngle: 0
+    facingAngle: 0,
+    globalDamageMult: 1.0
   };
 
   enemies: Enemy[] = [];
@@ -372,16 +395,14 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
   elapsedTime = 0;
   kills = 0;
   bonusesWon = 0;
-  pendingBonusQueue: BonusCategoryId[] = [];
-  openingBonusQueue: BonusCategoryId[] = [];
+  pendingBonusQueue: RarityId[] = [];
+  starterRollIndex = 0;
   spawnTimer = 0;
-  bonusSpawnTimer = 1.8;
+  bonusSpawnTimer = 2.6;
 
   pendingChoices: UpgradeCard[] = [];
-  activeBonusCategory: BonusCategoryId | null = null;
+  activeBonusRarity: RarityId | null = null;
   freestyleCard: UpgradeCard | null = null;
-  bonusModalStepsTotal = BARS_PER_PHRASE * STEPS_PER_BAR;
-  bonusModalStepsLeft = 0;
 
   discoveredGrooves: Set<string>;
   careerStats: CareerStats;
@@ -499,15 +520,15 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
 
   private _bindEvents(): void {
     window.addEventListener('resize', () => this._resize());
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      const ro = new ResizeObserver(() => this._syncCanvasSize());
+      ro.observe(this.canvas.parentElement);
+    }
 
     window.addEventListener('keydown', (e) => {
       const code = e.code;
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
-        e.preventDefault();
-      }
-      this.keys.add(code);
-
       if (code === 'Space') {
+        e.preventDefault();
         if (this.state === 'playing') this.pauseGame();
         else if (this.state === 'paused') this.resumeGame();
       } else if (code === 'KeyM') {
@@ -515,24 +536,18 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       }
     });
 
-    window.addEventListener('keyup', (e) => {
-      this.keys.delete(e.code);
-    });
-
-    this.canvas.addEventListener('mousemove', (e) => {
-      const rect = this.canvas.getBoundingClientRect();
-      this.mouse.x = e.clientX - rect.left;
-      this.mouse.y = e.clientY - rect.top;
-      this.mouse.active = true;
+    // Track cursor across the full window and normalize against live canvas rect (zero vertical drift!)
+    window.addEventListener('mousemove', (e) => {
+      this._updatePointerFromClient(e.clientX, e.clientY);
     });
 
     this.canvas.addEventListener('mousedown', (e) => {
       if (e.button === 0) {
-        const rect = this.canvas.getBoundingClientRect();
-        this.mouse.x = e.clientX - rect.left;
-        this.mouse.y = e.clientY - rect.top;
+        const pt = this._updatePointerFromClient(e.clientX, e.clientY);
         this.mouse.down = true;
-        this.mouse.active = true;
+        if (this.state === 'playing') {
+          this._registerCymbalTap(pt.x, pt.y);
+        }
       }
     });
 
@@ -540,29 +555,16 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       this.mouse.down = false;
     });
 
+    // Full-screen 1-finger touch control: touch/drag ANYWHERE (360°) to aim, tap on Cymbal beat for depth + +25% DMG!
     this.canvas.addEventListener(
       'touchstart',
       (e) => {
         e.preventDefault();
-        this.isTouchDevice = true;
-        const rect = this.canvas.getBoundingClientRect();
         for (const touch of Array.from(e.changedTouches)) {
-          const x = touch.clientX - rect.left;
-          const y = touch.clientY - rect.top;
-          const inMoveZone = x < Math.min(155, this.width * 0.38) && y > this.height - 165;
-          if (inMoveZone && this.moveTouch.id === null) {
-            this.moveTouch.id = touch.identifier;
-            this.moveTouch.startX = x;
-            this.moveTouch.startY = y;
-            this.moveTouch.curX = x;
-            this.moveTouch.curY = y;
-            this.moveTouch.dx = 0;
-            this.moveTouch.dy = 0;
-          } else {
-            this.aimTouchId = touch.identifier;
-            this.mouse.x = x;
-            this.mouse.y = y;
-            this.mouse.active = true;
+          this.aimTouchId = touch.identifier;
+          const pt = this._updatePointerFromClient(touch.clientX, touch.clientY);
+          if (this.state === 'playing') {
+            this._registerCymbalTap(pt.x, pt.y);
           }
         }
       },
@@ -573,29 +575,10 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       'touchmove',
       (e) => {
         e.preventDefault();
-        const rect = this.canvas.getBoundingClientRect();
         for (const touch of Array.from(e.changedTouches)) {
-          const x = touch.clientX - rect.left;
-          const y = touch.clientY - rect.top;
-          if (touch.identifier === this.moveTouch.id) {
-            this.moveTouch.curX = x;
-            this.moveTouch.curY = y;
-            const dx = x - this.moveTouch.startX;
-            const dy = y - this.moveTouch.startY;
-            const maxDist = 48;
-            const dist = Math.hypot(dx, dy);
-            if (dist > 4) {
-              const clamp = Math.min(dist, maxDist) / maxDist;
-              this.moveTouch.dx = (dx / dist) * clamp;
-              this.moveTouch.dy = (dy / dist) * clamp;
-            } else {
-              this.moveTouch.dx = 0;
-              this.moveTouch.dy = 0;
-            }
-          } else if (touch.identifier === this.aimTouchId) {
-            this.mouse.x = x;
-            this.mouse.y = y;
-            this.mouse.active = true;
+          if (this.aimTouchId === null || touch.identifier === this.aimTouchId) {
+            this.aimTouchId = touch.identifier;
+            this._updatePointerFromClient(touch.clientX, touch.clientY);
           }
         }
       },
@@ -604,11 +587,6 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
 
     const endTouch = (e: TouchEvent) => {
       for (const touch of Array.from(e.changedTouches)) {
-        if (touch.identifier === this.moveTouch.id) {
-          this.moveTouch.id = null;
-          this.moveTouch.dx = 0;
-          this.moveTouch.dy = 0;
-        }
         if (touch.identifier === this.aimTouchId) {
           this.aimTouchId = null;
         }
@@ -708,17 +686,46 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     });
   }
 
-  private _resize(): void {
+  private _updatePointerFromClient(clientX: number, clientY: number): { x: number; y: number } {
+    this._syncCanvasSize();
+    const rect = this.canvas.getBoundingClientRect();
+    const x = rect.width > 0 ? ((clientX - rect.left) / rect.width) * this.width : this.width / 2;
+    const y = rect.height > 0 ? ((clientY - rect.top) / rect.height) * this.height : this.height / 2;
+    this.mouse.clientX = clientX;
+    this.mouse.clientY = clientY;
+    this.mouse.x = x;
+    this.mouse.y = y;
+    this.mouse.active = true;
+    this._getAimAngle();
+    return { x, y };
+  }
+
+  private _syncCanvasSize(force = false): void {
     const parent = this.canvas.parentElement;
     if (!parent) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = parent.clientWidth;
-    const h = parent.clientHeight;
+    const w = Math.max(1, Math.round(parent.clientWidth));
+    const h = Math.max(1, Math.round(parent.clientHeight));
+    const targetBufW = Math.floor(w * dpr);
+    const targetBufH = Math.floor(h * dpr);
+    if (!force && this.width === w && this.height === h && this.canvas.width === targetBufW && this.canvas.height === targetBufH) {
+      return;
+    }
     this.width = w;
     this.height = h;
-    this.canvas.width = Math.floor(w * dpr);
-    this.canvas.height = Math.floor(h * dpr);
+    this.canvas.width = targetBufW;
+    this.canvas.height = targetBufH;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (this.mouse.active) {
+      const rect = this.canvas.getBoundingClientRect();
+      this.mouse.x = rect.width > 0 ? ((this.mouse.clientX - rect.left) / rect.width) * w : w / 2;
+      this.mouse.y = rect.height > 0 ? ((this.mouse.clientY - rect.top) / rect.height) * h : h / 2;
+      this._getAimAngle();
+    }
+  }
+
+  private _resize(): void {
+    this._syncCanvasSize(true);
     if (this.tracks) this._renderSequencerUI();
   }
 
@@ -755,7 +762,7 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     this.editScope = 'all';
     this.editBrush = '1';
     this.lastRenderedBar = 0;
-    this.tracks = createInitialLoadout();
+    this.tracks = createInitialLoadout(!this.sandboxMode);
 
     if (this.sandboxMode) {
       for (const id of WEAPON_ORDER) {
@@ -783,12 +790,13 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       vx: 0,
       vy: 0,
       radius: 15,
-      speed: 210,
+      speed: 0,
       hp: 100,
       maxHp: 100,
       invulnTimer: 0,
       hitFlash: 0,
-      facingAngle: 0
+      facingAngle: 0,
+      globalDamageMult: 1.0
     };
 
     this.enemies = [];
@@ -805,15 +813,17 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     this.ricochetBeams = [];
     this.particles = [];
     this.floatingTexts = [];
+    this.pendingTap = null;
+    this.recentUntimedCymbals = [];
 
     this.elapsedTime = 0;
     this.kills = 0;
     this.bonusesWon = 0;
     this.pendingBonusQueue = [];
-    this.openingBonusQueue = ['snare', 'kick', Math.random() < 0.68 ? 'hihat' : 'cymbals'];
+    this.starterRollIndex = 0;
     this.runDiscoveredGrooves = new Set();
-    this.spawnTimer = 1.8;
-    this.bonusSpawnTimer = 1.8;
+    this.spawnTimer = 1.6;
+    this.bonusSpawnTimer = 2.8;
     this.activeStep = 0;
     this.activeBar = 0;
     this.stepFlash.fill(0);
@@ -856,11 +866,18 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       this._recordRunProgress(true);
     }
     this._hideAllOverlays();
-    this.state = 'playing';
     this.audio.start();
     this.activeStepAudioTime = this.audio.ctx?.currentTime ?? 0;
     this.activeStepDur = this.audio.getStepDuration(0);
-    this._spawnEnemy('swarmer');
+
+    if (sandbox) {
+      this.state = 'playing';
+      this._spawnEnemy('swarmer');
+    } else {
+      // Launch 3-Roll Starter Beat Draft so player builds their 3-element low-level starter kit!
+      this.starterRollIndex = 0;
+      this._openStarterRoll(0);
+    }
   }
 
   goHome(): void {
@@ -1217,6 +1234,181 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     }
   }
 
+  private _getWeaponDamageMult(id: WeaponId): number {
+    return (1 + (this.tracks[id]?.damageBonus ?? 0)) * this.player.globalDamageMult;
+  }
+
+  private _registerCymbalTap(screenX: number, screenY: number): void {
+    const p = this.player;
+    const dx = screenX - this.width / 2;
+    const dy = screenY - this.height / 2;
+    const rawDist = Math.hypot(dx, dy);
+    const angle = rawDist > 4 ? Math.atan2(dy, dx) : p.facingAngle;
+    const maxDepth = Math.min(340, Math.max(195, Math.min(this.width, this.height) * 0.45));
+    const depth = Math.max(72, Math.min(maxDepth, rawDist || DEFAULT_CYMBAL_DEPTH));
+    const worldX = p.x + Math.cos(angle) * depth;
+    const worldY = p.y + Math.sin(angle) * depth;
+    const now = performance.now();
+
+    const tap: TimedTap = {
+      perfTime: now,
+      x: worldX,
+      y: worldY,
+      angle,
+      depth,
+      consumedBy: new Set()
+    };
+
+    // Check late-tap grace window (tapped up to 145ms AFTER an untimed cymbal fired!)
+    let redeemedAny = false;
+    for (const rec of this.recentUntimedCymbals) {
+      if (rec.redeemed || now - rec.perfTime > CYMBAL_TAP_LATE_MS) continue;
+      rec.redeemed = true;
+      tap.consumedBy.add(rec.id);
+      redeemedAny = true;
+
+      if (rec.id === 'china' && rec.crescentRef) {
+        const cw = rec.crescentRef;
+        const startOffset = 24;
+        const newPeak = Math.max(48, depth - startOffset);
+        const newTotal = newPeak + Math.max(120, newPeak * 0.85);
+        const spd = Math.hypot(cw.vx, cw.vy) || 370;
+        cw.peakTravel = newPeak;
+        cw.totalTravel = Math.max(cw.traveled + 90, newTotal);
+        cw.maxLife = cw.totalTravel / spd;
+        cw.life = Math.max(cw.life, (cw.totalTravel - cw.traveled) / spd);
+        cw.damage *= CYMBAL_TIMED_BONUS;
+        cw.burnDps *= CYMBAL_TIMED_BONUS;
+      } else if (rec.id === 'ride' && rec.rideRefs) {
+        for (const proj of rec.rideRefs) {
+          proj.damage *= CYMBAL_TIMED_BONUS;
+        }
+      } else if (rec.id === 'crash') {
+        // Trigger a bonus +25% stretched echo cleave toward the tap point
+        this._executeCrashCleave(rec.level, rec.accentMult, tap, true);
+      } else if (rec.id === 'splash') {
+        // Trigger a resonant +25% bonus pulse right at the tap spot
+        const def = WEAPON_DEFS.splash;
+        const blastRadius = (def.blastRadius ?? 110) * (1 + (rec.level - 1) * 0.1) * 0.85;
+        const bonusDmg =
+          def.baseDamage *
+          (1 + (rec.level - 1) * 0.14) *
+          this._getWeaponDamageMult('splash') *
+          rec.accentMult *
+          0.35;
+        this._explodeGrenade(
+          { targetX: worldX, targetY: worldY, blastRadius, damage: bonusDmg, color: '#ffe066' },
+          1.0,
+          true
+        );
+      }
+
+      this._showTimedCymbalFeedback(worldX, worldY, rec.id.toUpperCase());
+    }
+
+    this.pendingTap = tap;
+
+    // Tactile tap ripple so the player sees their click/tap cleanly (gold if timed!)
+    this.hitRings.push({
+      x: worldX,
+      y: worldY,
+      radius: 6,
+      maxRadius: redeemedAny ? 34 : 20,
+      color: redeemedAny ? '#ffe066' : 'rgba(0, 229, 255, 0.55)',
+      life: redeemedAny ? 0.28 : 0.18,
+      maxLife: redeemedAny ? 0.28 : 0.18,
+      lineWidth: redeemedAny ? 3.2 : 1.6
+    });
+  }
+
+  private _consumeTimedTap(id: 'crash' | 'china' | 'splash' | 'ride'): TimedTap | null {
+    const tap = this.pendingTap;
+    if (!tap) return null;
+    const age = performance.now() - tap.perfTime;
+    if (age > CYMBAL_TAP_EARLY_MS || tap.consumedBy.has(id)) return null;
+    tap.consumedBy.add(id);
+    return tap;
+  }
+
+  private _showTimedCymbalFeedback(x: number, y: number, label: string): void {
+    this.hitRings.push({
+      x,
+      y,
+      radius: 10,
+      maxRadius: 42,
+      color: '#ffe066',
+      life: 0.3,
+      maxLife: 0.3,
+      lineWidth: 3.4
+    });
+    this.floatingTexts.push({
+      x,
+      y: y - 28,
+      text: `${label} +25%!`,
+      color: '#ffe066',
+      life: 0.55,
+      maxLife: 0.55
+    });
+  }
+
+  private _executeCrashCleave(
+    level: number,
+    accentMult: number,
+    timedTap: TimedTap | null,
+    isBonusEcho = false
+  ): void {
+    const p = this.player;
+    const def = WEAPON_DEFS.crash;
+    const R0 = (def.baseRange ?? 165) * (1 + (level - 1) * 0.08);
+    const arc0 = Math.min(Math.PI * 1.4, (def.arcRadians ?? Math.PI * 1.05) * (1 + (level - 1) * 0.06));
+    const baseDmg =
+      def.baseDamage * (1 + (level - 1) * 0.14) * this._getWeaponDamageMult('crash') * accentMult;
+
+    let range = R0;
+    let arc = arc0;
+    let dmg = baseDmg;
+    let angle = this._getAimAngle();
+
+    if (timedTap) {
+      // Stretch/shrink Crash reach to tap depth while keeping sector integral (dmg * R^2 * arc) constant!
+      angle = timedTap.angle;
+      range = Math.max(95, Math.min(280, timedTap.depth));
+      const stretchRatio = range / R0;
+      arc = Math.max(Math.PI * 0.45, Math.min(Math.PI * 1.65, arc0 / stretchRatio));
+      const integralMult = Math.max(0.55, Math.min(1.6, (R0 * R0 * arc0) / (range * range * arc)));
+      dmg = baseDmg * integralMult * (isBonusEcho ? 0.35 : CYMBAL_TIMED_BONUS);
+    }
+
+    this.screenShake = Math.max(this.screenShake, timedTap ? 6.5 : 5.2);
+    this.slashes.push({
+      x: p.x,
+      y: p.y,
+      angle,
+      arc,
+      range,
+      color: timedTap ? '#fff099' : def.color,
+      life: 0.32,
+      maxLife: 0.32
+    });
+
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const dx = e.x - p.x;
+      const dy = e.y - p.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > range + e.radius) continue;
+      const angToEnemy = Math.atan2(dy, dx);
+      const diff = Math.abs(this._normalizeAngle(angToEnemy - angle));
+      if (diff <= arc * 0.55 || dist < 34) {
+        this._damageEnemy(e, dmg, timedTap ? '#ffe066' : def.color);
+        const nx = dist > 0.01 ? dx / dist : 1;
+        const ny = dist > 0.01 ? dy / dist : 0;
+        e.kbX += nx * 80;
+        e.kbY += ny * 80;
+      }
+    }
+  }
+
   private _fireWeapon(id: InstrumentAudioType, level: number, onBeat: boolean, trig: ScheduledHit): void {
     const p = this.player;
 
@@ -1230,23 +1422,27 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     if (!def) return;
 
     let styleMult = 1.0;
-    if (this.feel === 'rock' && onBeat) styleMult = 1.18;
-    if (this.feel === 'swing' && !onBeat) styleMult = 1.24;
+    if (this.feel === 'rock' && onBeat) styleMult = 1.16;
+    if (this.feel === 'swing' && !onBeat) styleMult = 1.22;
     if (trig.isGhost) styleMult = 0.55;
     if (trig.isFill) styleMult = 0.88;
-    const accentMult = (onBeat ? 1.1 : 0.96) * styleMult;
+    const accentMult = (onBeat ? 1.08 : 0.96) * styleMult;
 
-    // 1. BASS KICK — Pure 0-DMG Light Rear Cushion (60° back = 100%, flanking 60° rear wings = 50%, front 180° = STRICTLY 0!)
+    // 1. BASS KICK — 0-DMG Energy-Budget 300° Rear Pushback
+    // Back-60° (1.0) > Side-Back-60°s (0.65) > Front-Side-60°s (0.32) > Front-60° (0.0)
+    // Fixed energy pool concentrates on 1 lone enemy or divides evenly across a crowd!
     if (id === 'kick') {
-      const radius = (def.baseRadius ?? 136) * (1 + (level - 1) * 0.12) * (onBeat ? 1.03 : 0.96);
-      const kb = (def.knockback ?? 96) * (1 + (level - 1) * 0.12);
+      const radius = (def.baseRadius ?? 152) * (1 + (level - 1) * 0.09) * (onBeat ? 1.03 : 0.96);
+      const totalEnergy =
+        (def.knockback ?? 235) *
+        (1 + (this.tracks.kick.damageBonus ?? 0)) *
+        (1 + (level - 1) * 0.14) *
+        (onBeat ? 1.05 : 0.92);
       const aimAngle = this._getAimAngle();
-      const aimX = Math.cos(aimAngle);
-      const aimY = Math.sin(aimAngle);
       const rearAngle = aimAngle + Math.PI;
 
       this.kickPulse = 1.0;
-      this.screenShake = Math.max(this.screenShake, onBeat ? 3.6 : 2.2);
+      this.screenShake = Math.max(this.screenShake, onBeat ? 3.8 : 2.2);
 
       for (let r = 0; r < 3; r++) {
         this.shockwaves.push({
@@ -1262,7 +1458,12 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
         });
       }
 
-      const COS_CORE = Math.cos(Math.PI / 6); // 0.866 -> 60° center rear cone
+      const BACK_60 = Math.PI / 6; // 0°..30° from rear
+      const SIDE_BACK_END = Math.PI / 2; // 30°..90° from rear
+      const FRONT_SIDE_END = (5 * Math.PI) / 6; // 90°..150° from rear (leaves Front 60° = 0!)
+
+      const targets: Array<{ e: Enemy; nx: number; ny: number; weight: number }> = [];
+      let totalWeight = 0;
 
       for (const e of this.enemies) {
         if (e.dead) continue;
@@ -1271,26 +1472,38 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
         const dist = Math.hypot(dx, dy);
         if (dist < 0.01 || dist > radius + e.radius) continue;
 
-        const nx = dx / dist;
-        const ny = dy / dist;
-        // dotRear > 0 means strictly behind the hero relative to aimAngle
-        const dotRear = -(nx * aimX + ny * aimY);
-        if (dotRear <= 0.05) continue; // Strictly ZERO pushback in front!
+        const angToEnemy = Math.atan2(dy, dx);
+        const angleFromRear = Math.abs(this._normalizeAngle(angToEnemy - rearAngle));
+        if (angleFromRear > FRONT_SIDE_END) continue; // Front 60° = strictly NONE!
 
-        const zoneMult = dotRear >= COS_CORE ? 1.0 : 0.5;
-        const resist = e.kind === 'bonus' ? 0.18 : e.kind === 'brute' ? 0.42 : 0.78;
-        e.kbX += nx * kb * zoneMult * resist;
-        e.kbY += ny * kb * zoneMult * resist;
+        const weight =
+          angleFromRear <= BACK_60 ? 1.0 : angleFromRear <= SIDE_BACK_END ? 0.65 : 0.32;
+        targets.push({ e, nx: dx / dist, ny: dy / dist, weight });
+        totalWeight += weight;
+      }
+
+      const energyDenom = Math.max(1.0, totalWeight);
+      for (const { e, nx, ny, weight } of targets) {
+        const resist = e.kind === 'bonus' ? 0.2 : e.kind === 'brute' ? 0.55 : 0.92;
+        const share = (totalEnergy * weight) / energyDenom;
+        const impulse = Math.min(265, share) * resist;
+        e.kbX += nx * impulse;
+        e.kbY += ny * impulse;
 
         this.hitRings.push({
           x: e.x,
           y: e.y,
           radius: e.radius * 0.8,
-          maxRadius: e.radius + (zoneMult === 1.0 ? 16 : 9),
-          color: zoneMult === 1.0 ? '#ff8a4c' : 'rgba(255, 110, 60, 0.55)',
+          maxRadius: e.radius + (weight >= 1.0 ? 18 : weight >= 0.65 ? 12 : 8),
+          color:
+            weight >= 1.0
+              ? '#ff9a5c'
+              : weight >= 0.65
+                ? 'rgba(255, 115, 65, 0.7)'
+                : 'rgba(255, 115, 65, 0.38)',
           life: 0.16,
           maxLife: 0.16,
-          lineWidth: zoneMult === 1.0 ? 2.4 : 1.4
+          lineWidth: weight >= 1.0 ? 2.6 : weight >= 0.65 ? 1.8 : 1.2
         });
       }
       return;
@@ -1299,10 +1512,11 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     // 2. SNARE — Normal Bolt · Wide Ghost Pulse · Tight Rimshot Shrapnel Spray
     if (id === 'snare') {
       const baseAngle = this._getAimAngle();
+      const dmgMult = this._getWeaponDamageMult('snare');
 
       if (trig.variant === 'rim') {
         const pellets = (def.rimPelletCount ?? 5) + (level - 1);
-        const pelletDmg = (def.rimPelletDamage ?? 12) * (1 + (level - 1) * 0.24) * accentMult;
+        const pelletDmg = (def.rimPelletDamage ?? 12) * (1 + (level - 1) * 0.14) * dmgMult * accentMult;
         const rimSpread = def.rimSpread ?? 0.24;
         const rimSpeed = def.rimSpeed ?? 760;
         const rimLife = def.rimLife ?? 0.78;
@@ -1344,8 +1558,8 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       }
 
       if (trig.isGhost) {
-        const dmg = (def.ghostDamage ?? 15) * (1 + (level - 1) * 0.22);
-        const radius = (def.ghostRadius ?? 13.5) + (level - 1) * 1.5;
+        const dmg = (def.ghostDamage ?? 15) * (1 + (level - 1) * 0.14) * dmgMult;
+        const radius = (def.ghostRadius ?? 13.5) + (level - 1) * 1.2;
         const ghostSpeed = def.ghostSpeed ?? 430;
         const angle = baseAngle + (Math.random() - 0.5) * 0.06;
         this.projectiles.push({
@@ -1364,8 +1578,8 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
         return;
       }
 
-      // Always fire a single crisp piercing bolt dead-center down your aim line; level boosts damage & bolt size
-      const dmg = def.baseDamage * (1 + (level - 1) * 0.42) * accentMult;
+      // Always fire a single crisp piercing bolt dead-center down your aim line
+      const dmg = def.baseDamage * (1 + (level - 1) * 0.18) * dmgMult * accentMult;
       const spd = def.projectileSpeed ?? 660;
       this.projectiles.push({
         kind: 'snare',
@@ -1373,7 +1587,7 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
         y: p.y + Math.sin(baseAngle) * 20,
         vx: Math.cos(baseAngle) * spd,
         vy: Math.sin(baseAngle) * spd,
-        radius: (onBeat ? 6 : 5) + Math.min(4, (level - 1) * 1.1),
+        radius: (onBeat ? 6 : 5) + Math.min(4, (level - 1) * 0.9),
         damage: dmg,
         pierce: Infinity,
         hitSet: new Set(),
@@ -1383,22 +1597,19 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       return;
     }
 
-    // 3. HI-HAT — Concentric Rings d & 2d (0 Freezing, 0 Pushback)
-    // Open (○): diffuse 360° shrapnel moving 0 → 2d
-    // Closed (·): crisp damage ring at inner diameter d (contracts ringing Open shards 2d → d)
-    // Pedal (✕): diffuse 360° shrapnel moving d → 2d (also contracts ringing Open shards 2d → d)
+    // 3. HI-HAT — Concentric Rings d & 2d (0 Freezing, 0 Pushback, Toned-Down Early Open Shrapnel)
     if (id === 'hihat') {
       const variant = trig.variant ?? 'closed';
       const angle = this._getAimAngle();
       const { innerR, outerR } = this._getHiHatRadii(level);
       const spd = def.projectileSpeed ?? 480;
+      const dmgMult = this._getWeaponDamageMult('hihat');
 
       if (variant === 'open') {
         const shardCount = (def.openShardCount ?? 12) + (level - 1) * 2;
-        const shardDmg = def.baseDamage * (1 + (level - 1) * 0.22) * accentMult;
+        const shardDmg = def.baseDamage * (1 + (level - 1) * 0.14) * dmgMult * accentMult;
         const maxLife = Math.max(0.24, (outerR - 14) / spd);
 
-        // Diffuse 360° shrapnel emanating outward from 0 to 2d
         for (let i = 0; i < shardCount; i++) {
           const ang = angle + (i / shardCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.08;
           this.projectiles.push({
@@ -1410,7 +1621,7 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
             originX: p.x,
             originY: p.y,
             maxRange: outerR,
-            radius: 3.8,
+            radius: 3.6,
             damage: shardDmg,
             pierce: 0,
             hitSet: new Set(),
@@ -1419,12 +1630,12 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
           });
         }
 
-        // Leave diffuse open shimmer out toward 2d so closing contracts 2d → d
+        // Leave subtle diffuse open shimmer out toward 2d (visual + light graze, ready to contract 2d → d)
         this.suspendedShards = [];
         const shimmerCount = 12;
         for (let i = 0; i < shimmerCount; i++) {
           const ang = angle + (i / shimmerCount) * Math.PI * 2 + 0.14;
-          const targetR = innerR + (0.35 + (i % 3) * 0.3) * innerR; // spreads cleanly through d..2d
+          const targetR = innerR + (0.35 + (i % 3) * 0.3) * innerR;
           this.suspendedShards.push({
             ang,
             r: innerR * 0.5,
@@ -1433,17 +1644,15 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
             y: p.y + Math.sin(ang) * (innerR * 0.5),
             spin: ang,
             life: 0.68,
-            tickTimer: 0.24,
-            dmg: def.baseDamage * 0.35 * (1 + (level - 1) * 0.2)
+            tickTimer: 0.34,
+            dmg: def.baseDamage * 0.22 * (1 + (level - 1) * 0.12) * dmgMult
           });
         }
       } else if (variant === 'pedal') {
-        // Pedal (✕): diffuse 360° shrapnel moving outward from d → 2d
         const shardCount = (def.shardCount ?? 12) + (level - 1) * 2;
-        const shardDmg = def.baseDamage * 1.15 * (1 + (level - 1) * 0.22) * accentMult;
+        const shardDmg = def.baseDamage * 1.15 * (1 + (level - 1) * 0.14) * dmgMult * accentMult;
         const bandLife = Math.max(0.16, (outerR - innerR + 10) / spd);
 
-        // Subtle launch pulse on inner ring d showing where the d → 2d band originates
         this.clampJaws.push({
           mode: 'ring_line',
           radius: innerR,
@@ -1466,7 +1675,7 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
             originX: p.x,
             originY: p.y,
             maxRange: outerR,
-            radius: 4.0,
+            radius: 3.8,
             damage: shardDmg,
             pierce: 0,
             hitSet: new Set(),
@@ -1475,12 +1684,10 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
           });
         }
 
-        // If an Open Hi-Hat was ringing, foot-pedal also contracts 2d → d
         if (this.suspendedShards.length > 0) {
           this._triggerHiHatOpenCloseClamp(level, accentMult);
         }
       } else {
-        // Closed (·): crisp glowing damage ring right at inner diameter d (NO freezing, NO pushback)
         this.clampJaws.push({
           mode: 'ring_line',
           radius: innerR + 4,
@@ -1492,7 +1699,7 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
           strong: false
         });
 
-        const ringDmg = (def.clampDamage ?? 22) * (1 + (level - 1) * 0.24) * accentMult;
+        const ringDmg = (def.clampDamage ?? 16) * (1 + (level - 1) * 0.14) * dmgMult * accentMult;
         for (const e of this.enemies) {
           if (e.dead) continue;
           const dist = Math.hypot(e.x - p.x, e.y - p.y);
@@ -1501,7 +1708,6 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
           }
         }
 
-        // Open-to-Close Clamping: ringing Open diffusion up to 2d contracts sharply onto ring d!
         if (this.suspendedShards.length > 0) {
           this._triggerHiHatOpenCloseClamp(level, accentMult);
         }
@@ -1509,20 +1715,24 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       return;
     }
 
-    // 4. RIDE CYMBAL — Bow (Wide Frost Fan) vs. Bell (Tight Focused Crystal Cluster)
+    // 4. RIDE CYMBAL — Bow (Wide Frost Fan) vs. Bell (Tight Crystal Focus) · +25% On-Beat Tap!
     if (id === 'ride') {
       const isBell = trig.variant === 'bell';
-      const count = (def.dartCount ?? 3) + (level - 1);
+      const timedTap = this._consumeTimedTap('ride');
+      const timedMult = timedTap ? CYMBAL_TIMED_BONUS : 1.0;
+      const count = (def.dartCount ?? 3) + Math.floor((level - 1) / 2);
       const dmg =
         def.baseDamage *
         (isBell ? (def.bellDamageMult ?? 1.18) : 1.0) *
-        (1 + (level - 1) * 0.24) *
-        accentMult;
+        (1 + (level - 1) * 0.14) *
+        this._getWeaponDamageMult('ride') *
+        accentMult *
+        timedMult;
       const spd = isBell ? (def.bellSpeed ?? 650) : (def.projectileSpeed ?? 520);
-      const baseAngle = this._getAimAngle();
+      const baseAngle = timedTap ? timedTap.angle : this._getAimAngle();
       const spread = isBell ? (def.bellSpread ?? 0.065) : (def.bowSpread ?? 0.3);
 
-      if (isBell) {
+      if (isBell || timedTap) {
         for (let k = 0; k < 4; k++) {
           const sa = baseAngle + (Math.random() - 0.5) * 0.4;
           const pSpd = 70 + Math.random() * 110;
@@ -1531,17 +1741,18 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
             p.y + Math.sin(baseAngle) * 20,
             Math.cos(sa) * pSpd,
             Math.sin(sa) * pSpd,
-            k % 2 === 0 ? '#ffffff' : '#a8f4ff',
-            2.2,
-            0.2
+            timedTap ? '#ffe066' : k % 2 === 0 ? '#ffffff' : '#a8f4ff',
+            2.4,
+            0.22
           );
         }
       }
 
+      const spawnedVolley: Projectile[] = [];
       for (let i = 0; i < count; i++) {
         const offset = (i - (count - 1) / 2) * spread;
         const angle = baseAngle + offset;
-        this.projectiles.push({
+        const proj: Projectile = {
           kind: isBell ? 'ride_bell' : 'ride_frost',
           x: p.x + Math.cos(angle) * 18,
           y: p.y + Math.sin(angle) * 18,
@@ -1551,67 +1762,66 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
           damage: dmg,
           pierce: 1,
           hitSet: new Set(),
-          color: isBell ? '#e2fcff' : def.color,
+          color: timedTap ? '#ffe899' : isBell ? '#e2fcff' : def.color,
           life: isBell ? 1.15 : 1.25
+        };
+        this.projectiles.push(proj);
+        spawnedVolley.push(proj);
+      }
+
+      if (timedTap) {
+        this._showTimedCymbalFeedback(timedTap.x, timedTap.y, isBell ? 'BELL' : 'RIDE');
+      } else {
+        this.recentUntimedCymbals.push({
+          id: 'ride',
+          perfTime: performance.now(),
+          level,
+          accentMult,
+          redeemed: false,
+          rideRefs: spawnedVolley
         });
       }
       return;
     }
 
-    // 5. CRASH CYMBAL — Wide Golden Melee Cleave
+    // 5. CRASH CYMBAL — Constant-Integral Stretchable Melee Cleave · +25% On-Beat Tap!
     if (id === 'crash') {
-      const range = (def.baseRange ?? 165) * (1 + (level - 1) * 0.16);
-      const arc = Math.min(Math.PI * 1.6, (def.arcRadians ?? Math.PI * 1.05) * (1 + (level - 1) * 0.14));
-      const dmg = def.baseDamage * (1 + (level - 1) * 0.3) * accentMult;
-      const angle = this._getAimAngle();
-
-      this.screenShake = Math.max(this.screenShake, 6.2);
-      this.slashes.push({
-        x: p.x,
-        y: p.y,
-        angle,
-        arc,
-        range,
-        color: def.color,
-        life: 0.32,
-        maxLife: 0.32
-      });
-
-      for (const e of this.enemies) {
-        const dx = e.x - p.x;
-        const dy = e.y - p.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist > range + e.radius) continue;
-        const angToEnemy = Math.atan2(dy, dx);
-        const diff = Math.abs(this._normalizeAngle(angToEnemy - angle));
-        if (diff <= arc * 0.55 || dist < 34) {
-          this._damageEnemy(e, dmg, def.color);
-          const nx = dist > 0.01 ? dx / dist : 1;
-          const ny = dist > 0.01 ? dy / dist : 0;
-          e.kbX += nx * 95;
-          e.kbY += ny * 95;
-        }
+      const timedTap = this._consumeTimedTap('crash');
+      this._executeCrashCleave(level, accentMult, timedTap, false);
+      if (timedTap) {
+        this._showTimedCymbalFeedback(timedTap.x, timedTap.y, 'CRASH');
+      } else {
+        this.recentUntimedCymbals.push({
+          id: 'crash',
+          perfTime: performance.now(),
+          level,
+          accentMult,
+          redeemed: false
+        });
       }
       return;
     }
 
-    // 6. CHINA CYMBAL — Depth-Peaking Traveling FLAME Arc
+    // 6. CHINA CYMBAL — Tap-Placed Depth-Peaking Flame Arc · +25% On-Beat Tap!
     if (id === 'china') {
-      const angle = this._getAimAngle();
-      const peakDist = this._getAimDistance();
-      const dmg = def.baseDamage * (1 + (level - 1) * 0.24) * accentMult;
-      const burnDps = (def.burnDps ?? 22) * (1 + (level - 1) * 0.3) * accentMult;
-      const burnDuration = (def.burnDuration ?? 3.2) + (level - 1) * 0.5;
+      const timedTap = this._consumeTimedTap('china');
+      const timedMult = timedTap ? CYMBAL_TIMED_BONUS : 1.0;
+      const angle = timedTap ? timedTap.angle : this._getAimAngle();
+      const peakDist = timedTap ? timedTap.depth : DEFAULT_CYMBAL_DEPTH;
+      const dmgMult = this._getWeaponDamageMult('china');
+      const dmg = def.baseDamage * (1 + (level - 1) * 0.14) * dmgMult * accentMult * timedMult;
+      const burnDps = (def.burnDps ?? 20) * (1 + (level - 1) * 0.16) * dmgMult * accentMult * timedMult;
+      const burnDuration = (def.burnDuration ?? 3.2) + (level - 1) * 0.35;
       const waveSpeed = def.waveSpeed ?? 370;
-      const maxWidth = (def.waveWidth ?? 142) * (1 + (level - 1) * 0.18);
+      const maxWidth = (def.waveWidth ?? 142) * (1 + (level - 1) * 0.1);
       const maxHalfWidth = maxWidth * 0.5;
       const startOffset = 24;
       const peakTravel = Math.max(48, peakDist - startOffset);
       const totalTravel = peakTravel + Math.max(120, peakTravel * 0.85);
       const life = totalTravel / waveSpeed;
-      this.screenShake = Math.max(this.screenShake, 4.5);
+      this.screenShake = Math.max(this.screenShake, timedTap ? 5.6 : 4.2);
 
-      this.crescentWaves.push({
+      const wave: CrescentWave = {
         x: p.x + Math.cos(angle) * startOffset,
         y: p.y + Math.sin(angle) * startOffset,
         vx: Math.cos(angle) * waveSpeed,
@@ -1631,20 +1841,46 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
         emberTimer: 0,
         life,
         maxLife: life
-      });
+      };
+      this.crescentWaves.push(wave);
+
+      if (timedTap) {
+        this._showTimedCymbalFeedback(timedTap.x, timedTap.y, 'CHINA');
+      } else {
+        this.recentUntimedCymbals.push({
+          id: 'china',
+          perfTime: performance.now(),
+          level,
+          accentMult,
+          redeemed: false,
+          crescentRef: wave
+        });
+      }
       return;
     }
 
-    // 7. SPLASH GRENADE — Detonates 1-Beat-Early Lobbed Grenades ON Beat
+    // 7. SPLASH GRENADE — Tap ON the Splash Beat to Snap & Detonate at Cursor (+25%!)
     if (id === 'splash') {
-      this._detonateSplashGrenades(level, accentMult);
+      const timedTap = this._consumeTimedTap('splash');
+      this._detonateSplashGrenades(level, accentMult, timedTap);
+      if (timedTap) {
+        this._showTimedCymbalFeedback(timedTap.x, timedTap.y, 'SPLASH');
+      } else {
+        this.recentUntimedCymbals.push({
+          id: 'splash',
+          perfTime: performance.now(),
+          level,
+          accentMult,
+          redeemed: false
+        });
+      }
       return;
     }
 
     // 8. HIGH TOM — Ultra-Fast Pinball Ricochet
     if (id === 'hitom') {
-      const dmg = def.baseDamage * (1 + (level - 1) * 0.25) * accentMult;
-      const bounces = (def.bounces ?? 7) + (level - 1) * 2;
+      const dmg = def.baseDamage * (1 + (level - 1) * 0.14) * this._getWeaponDamageMult('hitom') * accentMult;
+      const bounces = (def.bounces ?? 7) + (level - 1);
       const spd = def.projectileSpeed ?? 690;
       const angle = this._getAimAngle() + (trig.isFill ? (Math.random() - 0.5) * 0.22 : 0);
 
@@ -1668,7 +1904,7 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
 
     // 9. MID TOM — Splitting Ricochet
     if (id === 'midtom') {
-      const dmg = def.baseDamage * (1 + (level - 1) * 0.26) * accentMult;
+      const dmg = def.baseDamage * (1 + (level - 1) * 0.14) * this._getWeaponDamageMult('midtom') * accentMult;
       const bounces = (def.bounces ?? 4) + (level - 1);
       const spd = def.projectileSpeed ?? 470;
       const angle = this._getAimAngle() + (trig.isFill ? (Math.random() - 0.5) * 0.22 : 0);
@@ -1694,9 +1930,10 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
 
     // 10. FLOOR TOM — Slow Heavy Pushback Cannonball
     if (id === 'lotom') {
-      const dmg = def.baseDamage * (1 + (level - 1) * 0.28) * accentMult;
-      const quakeDmg = (def.quakeDamage ?? 26) * (1 + (level - 1) * 0.28) * accentMult;
-      const quakeRadius = (def.quakeRadius ?? 82) * (1 + (level - 1) * 0.16);
+      const dmgMult = this._getWeaponDamageMult('lotom');
+      const dmg = def.baseDamage * (1 + (level - 1) * 0.15) * dmgMult * accentMult;
+      const quakeDmg = (def.quakeDamage ?? 26) * (1 + (level - 1) * 0.15) * dmgMult * accentMult;
+      const quakeRadius = (def.quakeRadius ?? 82) * (1 + (level - 1) * 0.1);
       const bounces = (def.bounces ?? 3) + (level - 1);
       const spd = def.projectileSpeed ?? 295;
       const angle = this._getAimAngle() + (trig.isFill ? (Math.random() - 0.5) * 0.25 : 0);
@@ -1767,7 +2004,8 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       strong: true
     });
 
-    const clampDmg = (def.clampDamage ?? 22) * 0.9 * (1 + (level - 1) * 0.24) * accentMult;
+    const clampDmg =
+      (def.clampDamage ?? 16) * 0.9 * (1 + (level - 1) * 0.14) * this._getWeaponDamageMult('hihat') * accentMult;
     this.screenShake = Math.max(this.screenShake, 2.0);
 
     // Contraction damage across the d..2d band — ZERO freezing/rooting, ZERO pushback!
@@ -1797,7 +2035,7 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     const p = this.player;
     const def = WEAPON_DEFS.splash;
     const angle = this._getAimAngle();
-    const dist = this._getAimDistance();
+    const dist = DEFAULT_CYMBAL_DEPTH;
     this.grenades.push({
       startX: p.x,
       startY: p.y,
@@ -1807,18 +2045,33 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       y: p.y,
       elapsed: 0,
       duration: Math.max(0.28, travelTime),
-      blastRadius: (def.blastRadius ?? 112) * (1 + (level - 1) * 0.16),
-      damage: def.baseDamage * (1 + (level - 1) * 0.28),
+      blastRadius: (def.blastRadius ?? 110) * (1 + (level - 1) * 0.1),
+      damage: def.baseDamage * (1 + (level - 1) * 0.14) * this._getWeaponDamageMult('splash'),
       color: def.color
     });
   }
 
-  private _detonateSplashGrenades(level: number, accentMult: number): void {
+  private _detonateSplashGrenades(level: number, accentMult: number, timedTap: TimedTap | null): void {
+    const timedMult = timedTap ? CYMBAL_TIMED_BONUS : 1.0;
     let detonated = false;
     for (let i = this.grenades.length - 1; i >= 0; i--) {
       const g = this.grenades[i];
       if (g.elapsed >= g.duration * 0.5) {
-        this._explodeGrenade(g, accentMult);
+        if (timedTap) {
+          this.ricochetBeams.push({
+            x1: g.x,
+            y1: g.y,
+            x2: timedTap.x,
+            y2: timedTap.y,
+            color: '#ffe066',
+            life: 0.24,
+            maxLife: 0.24
+          });
+          g.targetX = timedTap.x;
+          g.targetY = timedTap.y;
+          g.color = '#ffe066';
+        }
+        this._explodeGrenade(g, accentMult * timedMult, Boolean(timedTap));
         this.grenades.splice(i, 1);
         detonated = true;
       }
@@ -1826,26 +2079,29 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     if (!detonated) {
       const p = this.player;
       const def = WEAPON_DEFS.splash;
-      const angle = this._getAimAngle();
-      const dist = this._getAimDistance();
+      const angle = timedTap ? timedTap.angle : this._getAimAngle();
+      const targetX = timedTap ? timedTap.x : p.x + Math.cos(angle) * DEFAULT_CYMBAL_DEPTH;
+      const targetY = timedTap ? timedTap.y : p.y + Math.sin(angle) * DEFAULT_CYMBAL_DEPTH;
       this._explodeGrenade(
         {
-          targetX: p.x + Math.cos(angle) * dist,
-          targetY: p.y + Math.sin(angle) * dist,
-          blastRadius: (def.blastRadius ?? 112) * (1 + (level - 1) * 0.16),
-          damage: def.baseDamage * (1 + (level - 1) * 0.28),
-          color: def.color
+          targetX,
+          targetY,
+          blastRadius: (def.blastRadius ?? 110) * (1 + (level - 1) * 0.1),
+          damage: def.baseDamage * (1 + (level - 1) * 0.14) * this._getWeaponDamageMult('splash'),
+          color: timedTap ? '#ffe066' : def.color
         },
-        accentMult
+        accentMult * timedMult,
+        Boolean(timedTap)
       );
     }
   }
 
   private _explodeGrenade(
     g: Pick<Grenade, 'targetX' | 'targetY' | 'blastRadius' | 'damage' | 'color'>,
-    accentMult = 1.0
+    accentMult = 1.0,
+    isTimed = false
   ): void {
-    this.screenShake = Math.max(this.screenShake, 7.2);
+    this.screenShake = Math.max(this.screenShake, isTimed ? 7.8 : 6.4);
     this.shockwaves.push({
       x: g.targetX,
       y: g.targetY,
@@ -1880,16 +2136,16 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
         this._damageEnemy(e, g.damage * accentMult, g.color);
         const nx = dist > 0.01 ? dx / dist : 1;
         const ny = dist > 0.01 ? dy / dist : 0;
-        e.kbX += nx * 95;
-        e.kbY += ny * 95;
+        e.kbX += nx * 85;
+        e.kbY += ny * 85;
       }
     }
 
     this.floatingTexts.push({
       x: g.targetX,
       y: g.targetY - 24,
-      text: 'BOOM!',
-      color: '#ff9be0',
+      text: isTimed ? 'BOOM! +25%' : 'BOOM!',
+      color: isTimed ? '#ffe066' : '#ff9be0',
       life: 0.48,
       maxLife: 0.48
     });
@@ -1903,16 +2159,9 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       const dist = Math.hypot(dx, dy);
       if (dist > 4) {
         p.facingAngle = Math.atan2(dy, dx);
-        const maxDepth = Math.min(340, Math.max(185, Math.min(this.width, this.height) * 0.44));
-        this.aimDistance = Math.max(68, Math.min(maxDepth, dist));
       }
     }
     return p.facingAngle;
-  }
-
-  private _getAimDistance(): number {
-    this._getAimAngle();
-    return this.aimDistance;
   }
 
   private _getNearestEnemies(
@@ -1945,26 +2194,30 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     return this.enemies.filter((e) => !e.dead && e.kind === 'bonus');
   }
 
-  private _pickNextBonusCategory(): BonusCategoryId {
-    const activeCats = new Set(
-      this._getActiveBonusEnemies()
-        .map((e) => e.bonusCategory)
-        .filter((c): c is BonusCategoryId => c !== null)
-    );
-
-    while (this.openingBonusQueue.length > 0) {
-      const nextCat = this.openingBonusQueue.shift()!;
-      if (!activeCats.has(nextCat)) return nextCat;
+  private _pickNextBonusRarity(): RarityId {
+    const roll = Math.random();
+    const prog = this.bonusesWon + Math.floor(this.elapsedTime / 45);
+    if (prog < 2) {
+      return roll < 0.72 ? 'common' : 'uncommon';
     }
-
-    const allCatIds = Object.keys(BONUS_CATEGORIES) as BonusCategoryId[];
-    const available = allCatIds.filter((id) => !activeCats.has(id));
-    if (available.length === 0) return allCatIds[Math.floor(Math.random() * allCatIds.length)];
-    return available[Math.floor(Math.random() * available.length)];
+    if (prog < 5) {
+      if (roll < 0.28) return 'common';
+      if (roll < 0.76) return 'uncommon';
+      return 'rare';
+    }
+    if (prog < 9) {
+      if (roll < 0.14) return 'uncommon';
+      if (roll < 0.56) return 'rare';
+      if (roll < 0.88) return 'epic';
+      return 'legendary';
+    }
+    if (roll < 0.16) return 'rare';
+    if (roll < 0.58) return 'epic';
+    return 'legendary';
   }
 
   private _spawnStaggeredBonus(): void {
-    const catId = this._pickNextBonusCategory();
+    const rarity = this._pickNextBonusRarity();
     const active = this._getActiveBonusEnemies();
     let angle = Math.random() * Math.PI * 2;
     if (active.length > 0) {
@@ -1984,12 +2237,12 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       }
       angle = bestAngle;
     }
-    this._spawnEnemy('bonus', catId, angle);
+    this._spawnEnemy('bonus', rarity, angle);
   }
 
   private _spawnEnemy(
     forcedKind: EnemyKind | null = null,
-    bonusCategoryId: BonusCategoryId | null = null,
+    bonusRarityId: RarityId | null = null,
     forcedAngle: number | null = null
   ): void {
     const p = this.player;
@@ -2005,7 +2258,7 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     const orbitRadius = baseOrbitR + ((activeBonusCount % 3) - 1) * 24;
     const orbitDir = activeBonusCount % 2 === 0 ? 1 : -1;
     const orbitSpeed = 0.24 + (activeBonusCount % 3) * 0.05;
-    const maxExpireTimer = this.bonusesWon === 0 ? 20.0 : this.bonusesWon === 1 ? 16.5 : 14.0;
+    const maxExpireTimer = this.bonusesWon === 0 ? 21.0 : this.bonusesWon === 1 ? 18.0 : 15.5;
 
     const spawnDist = forcedKind === 'bonus' ? orbitRadius + 46 : Math.max(370, edgeDist + 75);
 
@@ -2013,43 +2266,41 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     const y = p.y + Math.sin(angle) * spawnDist;
 
     const mins = this.elapsedTime / 60;
-    // Gentle opening ramp, then steeper quadratic pressure once your groove is online
-    const hpScale = 1 + mins * 0.55 + mins * mins * 0.35 + this.bonusesWon * 0.25;
+    // Pure-stationary simulator-tuned difficulty curve (readable speeds, tight starter parity, real 3–5m skill ramp!)
+    const hpScale = 1 + mins * 0.54 + Math.pow(mins, 1.9) * 0.39 + this.bonusesWon * 0.12;
 
     let kind: EnemyKind;
     if (forcedKind) {
       kind = forcedKind;
     } else {
       const roll = Math.random();
-      if (this.elapsedTime > 72 && roll < 0.24) kind = 'dasher';
-      else if (this.elapsedTime > 36 && this.bonusesWon >= 1 && roll < 0.46) kind = 'brute';
+      if (this.elapsedTime > 67 && roll < 0.26) kind = 'dasher';
+      else if (this.elapsedTime > 52 && roll < 0.5) kind = 'brute';
       else kind = 'swarmer';
     }
 
-    const bonusCat =
-      kind === 'bonus' ? (bonusCategoryId ? BONUS_CATEGORIES[bonusCategoryId] : BONUS_CATEGORIES.groove) : null;
-
-    const bonusHp =
-      this.bonusesWon === 0 ? 85 : this.bonusesWon === 1 ? 145 : 210 + (this.bonusesWon - 1) * 78;
+    const rarityDef = kind === 'bonus' ? RARITY_TIERS[bonusRarityId ?? 'common'] : null;
+    const baseBonusHp = 71 + this.bonusesWon * 46 + mins * 42;
+    const bonusHp = rarityDef ? baseBonusHp * rarityDef.hpMult : baseBonusHp;
 
     const configs: Record<EnemyKind, { radius: number; hp: number; speed: number; damage: number; color: string }> = {
-      swarmer: { radius: 15, hp: 92 * hpScale, speed: 23 + Math.min(18, mins * 5.2), damage: 11, color: '#ff3b7f' },
-      brute: { radius: 23, hp: 340 * hpScale, speed: 17 + Math.min(11, mins * 3.4), damage: 18, color: '#ff6b4a' },
-      dasher: { radius: 16, hp: 210 * hpScale, speed: 21 + Math.min(13, mins * 4), damage: 14, color: '#ff9e44' },
+      swarmer: { radius: 15, hp: 64 * hpScale, speed: 20 + Math.min(26, mins * 5.5), damage: 10, color: '#ff3b7f' },
+      brute: { radius: 23, hp: 162 * hpScale, speed: 14 + Math.min(18, mins * 3.75), damage: 28, color: '#ff6b4a' },
+      dasher: { radius: 16, hp: 145 * hpScale, speed: 21 + Math.min(24, mins * 4.9), damage: 16, color: '#ff9e44' },
       bonus: {
         radius: 25,
         hp: bonusHp,
         speed: 0,
         damage: 0,
-        color: bonusCat ? bonusCat.color : '#ffe047'
+        color: rarityDef ? rarityDef.color : '#e6edf7'
       }
     };
 
     const c = configs[kind];
     this.enemies.push({
       kind,
-      bonusCategory: bonusCat ? bonusCat.id : null,
-      bonusLabel: bonusCat ? bonusCat.label : '★ BONUS',
+      bonusRarity: rarityDef ? rarityDef.id : null,
+      bonusLabel: rarityDef ? rarityDef.shortLabel : '★ COMMON',
       x,
       y,
       kbX: 0,
@@ -2083,12 +2334,12 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
         : {})
     });
 
-    if (kind === 'bonus' && bonusCat) {
+    if (kind === 'bonus' && rarityDef) {
       this.floatingTexts.push({
         x,
         y: y - 34,
-        text: `${bonusCat.label}!`,
-        color: bonusCat.color,
+        text: `${rarityDef.shortLabel}!`,
+        color: rarityDef.color,
         life: 1.4,
         maxLife: 1.4
       });
@@ -2150,12 +2401,13 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
 
       if (enemy.kind === 'bonus') {
         this.bonusesWon++;
-        this.pendingBonusQueue.push(enemy.bonusCategory ?? 'groove');
+        this.pendingBonusQueue.push(enemy.bonusRarity ?? 'common');
         const remaining = this._getActiveBonusEnemies().length;
+        const pacedFloor = 9.4 + Math.min(8.0, this.bonusesWon * 0.55);
         if (remaining === 0) {
-          this.bonusSpawnTimer = Math.min(this.bonusSpawnTimer, 3.8);
+          this.bonusSpawnTimer = Math.max(pacedFloor, Math.min(this.bonusSpawnTimer, pacedFloor + 1.2));
         } else if (remaining < 3) {
-          this.bonusSpawnTimer = Math.min(this.bonusSpawnTimer, 6.5);
+          this.bonusSpawnTimer = Math.max(pacedFloor * 1.25, Math.min(this.bonusSpawnTimer, pacedFloor * 1.5));
         }
       }
     }
@@ -2169,6 +2421,7 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
   private _frame(now: number): void {
     const dt = Math.min(0.05, (now - this.lastFrameTime) / 1000);
     this.lastFrameTime = now;
+    this._syncCanvasSize();
 
     if (this.state === 'playing') {
       const dueEvents = this.audio.consumeDueEvents();
@@ -2176,8 +2429,8 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
         this._onBeatStepTriggered(evt);
       }
       this._update(dt);
-    } else if (this.state === 'bonus') {
-      // Keep the music & visual beat pulse grooving smoothly through the bonus screen!
+    } else if (this.state === 'bonus' || this.state === 'starter') {
+      // Keep the music & visual beat pulse grooving continuously through Starter Draft & Bonus picks (NO time limit!)
       this.beatPulse = Math.max(0, this.beatPulse - dt * 3.8);
       this.kickPulse = Math.max(0, this.kickPulse - dt * 4.5);
       for (let i = 0; i < STEPS_PER_BAR; i++) {
@@ -2185,8 +2438,7 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       }
       const dueEvents = this.audio.consumeDueEvents();
       for (const evt of dueEvents) {
-        this._onBeatStepDuringBonus(evt);
-        if (this.state !== 'bonus') break;
+        this._onBeatStepDuringModal(evt);
       }
     }
 
@@ -2194,7 +2446,7 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     requestAnimationFrame((t) => this._frame(t));
   }
 
-  private _onBeatStepDuringBonus(event: AudioStepEvent): void {
+  private _onBeatStepDuringModal(event: AudioStepEvent): void {
     const { step, bar, time, stepDur, triggers, isSubBeat } = event;
 
     if (!isSubBeat) {
@@ -2215,13 +2467,6 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
         this._renderSequencerUI();
       } else {
         this._highlightSequencerColumn(step, bar);
-      }
-
-      this.bonusModalStepsLeft = Math.max(0, this.bonusModalStepsLeft - 1);
-      this._updateBonusTimeoutUI();
-      if (this.bonusModalStepsLeft <= 0) {
-        this._autoFinishBonusModal();
-        return;
       }
     }
 
@@ -2245,61 +2490,48 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       this.stepFlash[i] = Math.max(0, this.stepFlash[i] - dt * 4.2);
     }
 
-    let mx = 0;
-    let my = 0;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) my -= 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) my += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) mx -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) mx += 1;
-
-    if (mx === 0 && my === 0 && (this.moveTouch.dx !== 0 || this.moveTouch.dy !== 0)) {
-      mx = this.moveTouch.dx;
-      my = this.moveTouch.dy;
-    }
-
-    if (mx !== 0 || my !== 0) {
-      const len = Math.hypot(mx, my);
-      const scale = len > 1 ? 1 / len : 1;
-      mx *= scale;
-      my *= scale;
-      p.vx = mx * p.speed;
-      p.vy = my * p.speed;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      if (!this.mouse.active) {
-        p.facingAngle = Math.atan2(my, mx);
-      }
-    } else {
-      p.vx *= 0.8;
-      p.vy *= 0.8;
-    }
+    // Hero is anchored at the center of the arena — pure aim & on-beat Cymbal timing!
+    p.x = 0;
+    p.y = 0;
+    p.vx = 0;
+    p.vy = 0;
 
     this._getAimAngle();
 
     if (p.invulnTimer > 0) p.invulnTimer -= dt;
     if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt * 5);
 
+    const nowPerf = performance.now();
+    for (let i = this.recentUntimedCymbals.length - 1; i >= 0; i--) {
+      if (nowPerf - this.recentUntimedCymbals[i].perfTime > CYMBAL_TAP_LATE_MS + 40) {
+        this.recentUntimedCymbals.splice(i, 1);
+      }
+    }
+
+    const mins = this.elapsedTime / 60;
     const regularCount = this.enemies.filter((e) => !e.dead && e.kind !== 'bonus').length;
-    const maxRegular = Math.min(26, 5 + Math.floor(this.elapsedTime / 14) + this.bonusesWon * 2);
-    const spawnInterval = Math.max(1.15, 4.4 - this.elapsedTime * 0.014 - this.bonusesWon * 0.08);
+    const maxRegular = Math.min(44, 8 + Math.floor(this.elapsedTime / 7) + this.bonusesWon * 2);
+    const spawnInterval = Math.max(0.52, 3.52 - mins * 0.47 - this.bonusesWon * 0.03);
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && regularCount < maxRegular) {
       this.spawnTimer = spawnInterval;
-      this._spawnEnemy();
+      const batchSize = mins >= 4.1 ? 3 : mins >= 2.3 ? 2 : 1;
+      for (let b = 0; b < batchSize && regularCount + b < maxRegular; b++) {
+        this._spawnEnemy();
+      }
     }
 
-    // Staggered color-coded Bonus enemies (1 at a time up to 3 active)
+    // Staggered rarity-colored Bonus Orbiters (paced cooldown for steady 8–14 upgrade progression)
     const activeBonusCount = this._getActiveBonusEnemies().length;
     if (activeBonusCount < 3) {
       this.bonusSpawnTimer -= dt;
       if (this.bonusSpawnTimer <= 0) {
         this._spawnStaggeredBonus();
-        const isOpening = this.openingBonusQueue.length > 0;
-        this.bonusSpawnTimer = isOpening
-          ? 6.0
-          : activeBonusCount === 0
-            ? 5.5
-            : 7.5 + Math.min(4.5, this.bonusesWon * 0.5);
+        const extra = Math.min(8.5, this.bonusesWon * 0.55);
+        this.bonusSpawnTimer =
+          activeBonusCount === 0
+            ? 10.4 + extra
+            : 13.6 + extra * 1.25 + Math.min(5.0, this.bonusesWon * 0.45);
       }
     }
 
@@ -2412,20 +2644,55 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
         }
       }
 
-      if (dist < p.radius + e.radius - 2 && p.invulnTimer <= 0) {
+      if (dist < p.radius + e.radius - 2) {
         p.hp = Math.max(0, p.hp - e.damage);
-        p.invulnTimer = 0.65;
         p.hitFlash = 1.0;
-        this.screenShake = Math.max(this.screenShake, 8);
-        this.audio.playPlayerHit();
+        this.screenShake = Math.max(this.screenShake, 6 + e.damage * 0.18);
+        if (p.invulnTimer <= 0) {
+          this.audio.playPlayerHit();
+          p.invulnTimer = 0.08;
+        }
 
-        e.kbX -= (dx / dist) * 165;
-        e.kbY -= (dy / dist) * 165;
+        // Enemy expires immediately on impact after delivering its damage
+        e.dead = true;
+        this.hitRings.push({
+          x: e.x,
+          y: e.y,
+          radius: e.radius * 0.5,
+          maxRadius: e.radius + 26,
+          color: '#ff3b5c',
+          life: 0.24,
+          maxLife: 0.24,
+          lineWidth: 3.2
+        });
+        for (let k = 0; k < 12; k++) {
+          const a = (k / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+          const spd = 75 + Math.random() * 145;
+          this._spawnParticle(
+            e.x,
+            e.y,
+            Math.cos(a) * spd,
+            Math.sin(a) * spd,
+            k % 2 === 0 ? e.color : '#ff3b5c',
+            3.2,
+            0.34
+          );
+        }
+        this.floatingTexts.push({
+          x: p.x + (Math.random() - 0.5) * 18,
+          y: p.y - p.radius - 12,
+          text: `-${e.damage} HP`,
+          color: '#ff4b6e',
+          life: 0.78,
+          maxLife: 0.78
+        });
+        this.enemies.splice(i, 1);
 
         if (p.hp <= 0) {
           this._triggerGameOver();
           return;
         }
+        continue;
       }
     }
 
@@ -2798,12 +3065,20 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     this._updateHud();
   }
 
-  private _triggerBonusModal(bonusCategory: BonusCategoryId | null = null): void {
-    this.state = 'bonus';
-    // Keep the live groove rolling continuously — zero audio pause, zero pop-up SFX!
-    this.bonusModalStepsLeft = this.bonusModalStepsTotal;
+  private _openStarterRoll(rollIndex: number): void {
+    this.state = 'starter';
+    this.starterRollIndex = rollIndex;
+    this.activeBonusRarity = rollIndex === 2 ? 'uncommon' : 'common';
+    this.pendingChoices = generateStarterDraftChoices(this.tracks, rollIndex);
+    this.freestyleCard = null;
+    this._renderUpgradeOverlay();
+    this.dom.overlayLevelup.classList.remove('hidden');
+  }
 
-    this.activeBonusCategory = bonusCategory;
+  private _triggerBonusModal(bonusRarity: RarityId | null = null): void {
+    this.state = 'bonus';
+    // Keep the live groove rolling continuously — zero audio pause, zero pop-up SFX, NO time limit!
+    this.activeBonusRarity = bonusRarity ?? 'common';
     this.pendingChoices = generateUpgradeChoices({
       tracks: this.tracks,
       bpm: this.bpm,
@@ -2812,43 +3087,23 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       feel: this.feel,
       activeBar4Fill: this.activeBar4Fill,
       bonusesWon: this.bonusesWon,
-      bonusCategory
+      bonusRarity: this.activeBonusRarity
     });
     this.freestyleCard = null;
     this._renderUpgradeOverlay();
-    this._updateBonusTimeoutUI();
     this.dom.overlayLevelup.classList.remove('hidden');
   }
 
-  private _updateBonusTimeoutUI(): void {
-    const wrap = document.getElementById('bonus-timeout-wrap');
-    const textEl = document.getElementById('bonus-timeout-text');
-    const fillEl = document.getElementById('bonus-timeout-fill');
-    if (!wrap || !textEl || !fillEl) return;
-
-    const pct = Math.max(0, Math.min(100, (this.bonusModalStepsLeft / this.bonusModalStepsTotal) * 100));
-    const barsLeft = Math.max(1, Math.ceil(this.bonusModalStepsLeft / STEPS_PER_BAR));
-    fillEl.style.width = `${pct}%`;
-    textEl.textContent = barsLeft === 1 ? 'FINAL BAR!' : `${barsLeft} BARS LEFT`;
-    wrap.classList.toggle('urgent', this.bonusModalStepsLeft <= STEPS_PER_BAR);
-  }
-
-  private _autoFinishBonusModal(): void {
-    const directCards = this.pendingChoices.filter((c) => !c.requiresStepPick && Boolean(c.apply));
-    const pick =
-      directCards.length > 0 ? directCards[Math.floor(Math.random() * directCards.length)] : null;
-    if (pick?.apply) {
-      pick.apply(this);
-    }
-    this._finishBonusModal();
-  }
-
   private _renderUpgradeOverlay(): void {
-    const catInfo = this.activeBonusCategory ? BONUS_CATEGORIES[this.activeBonusCategory] : null;
+    const rarityDef = this.activeBonusRarity ? RARITY_TIERS[this.activeBonusRarity] : RARITY_TIERS.common;
+    const isStarter = this.state === 'starter';
     renderUpgradeModal(this.dom.overlayLevelup, {
-      categoryLabel: catInfo?.label ?? null,
-      categoryName: catInfo?.name ?? null,
-      categoryColor: catInfo?.color ?? null,
+      isStarterDraft: isStarter,
+      starterRollNumber: this.starterRollIndex + 1,
+      starterRollTotal: 3,
+      rarityLabel: rarityDef.shortLabel,
+      rarityName: rarityDef.label,
+      rarityColor: rarityDef.color,
       choices: this.pendingChoices,
       tracks: this.tracks,
       freestyleCard: this.freestyleCard,
@@ -2856,30 +3111,40 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
         if (card.requiresStepPick) {
           this.freestyleCard = card;
           this._renderUpgradeOverlay();
-          this._updateBonusTimeoutUI();
         } else if (card.apply) {
           card.apply(this);
-          this._finishBonusModal();
+          this._finishUpgradePick();
         }
       },
       onPickFreestyleStep: (card, step) => {
         card.applyAtStep?.(this, step);
-        this._finishBonusModal();
+        this._finishUpgradePick();
       },
       onFreestyleBack: () => {
         this.freestyleCard = null;
         this._renderUpgradeOverlay();
-        this._updateBonusTimeoutUI();
       }
     });
   }
 
-  private _finishBonusModal(): void {
-    this.dom.overlayLevelup.classList.add('hidden');
+  private _finishUpgradePick(): void {
     this._checkDiscographyAchievements();
     this._updateMeterStrip();
     this._renderSequencerUI();
     this._updateHud();
+
+    if (this.state === 'starter') {
+      if (this.starterRollIndex < 2) {
+        this._openStarterRoll(this.starterRollIndex + 1);
+        return;
+      }
+      this.dom.overlayLevelup.classList.add('hidden');
+      this.state = 'playing';
+      this._spawnEnemy('swarmer');
+      return;
+    }
+
+    this.dom.overlayLevelup.classList.add('hidden');
     this.state = 'playing';
   }
 
@@ -3166,19 +3431,46 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       ctx.save();
       if (sw.rearAngle !== undefined) {
         const ra = sw.rearAngle;
-        const coreHalf = Math.PI / 6;
-        const wingHalf = Math.PI / 2;
+        const backHalf = Math.PI / 6; // Back 60° (strongest)
+        const sideBackHalf = Math.PI / 2; // Side-back 60°s (2nd)
+        const frontSideHalf = (5 * Math.PI) / 6; // Front-side 60°s (3rd — leaves Front 60° open!)
 
         if (sw.thick) {
           const inner = Math.max(0, sw.radius - 32);
-          const wingGrad = ctx.createRadialGradient(sw.x, sw.y, inner, sw.x, sw.y, sw.radius);
-          wingGrad.addColorStop(0, 'rgba(255, 90, 54, 0)');
-          wingGrad.addColorStop(0.75, `rgba(255, 90, 54, ${sw.alpha * 0.2})`);
-          wingGrad.addColorStop(1, `rgba(255, 130, 80, ${sw.alpha * 0.42})`);
+
+          // Tier 3: Front-Side 60° wings (subtle amber)
+          const outerGrad = ctx.createRadialGradient(sw.x, sw.y, inner, sw.x, sw.y, sw.radius);
+          outerGrad.addColorStop(0, 'rgba(255, 90, 54, 0)');
+          outerGrad.addColorStop(0.75, `rgba(255, 90, 54, ${sw.alpha * 0.09})`);
+          outerGrad.addColorStop(1, `rgba(255, 130, 80, ${sw.alpha * 0.22})`);
 
           for (const [a0, a1] of [
-            [ra - wingHalf, ra - coreHalf],
-            [ra + coreHalf, ra + wingHalf]
+            [ra - frontSideHalf, ra - sideBackHalf],
+            [ra + sideBackHalf, ra + frontSideHalf]
+          ]) {
+            ctx.beginPath();
+            ctx.moveTo(sw.x, sw.y);
+            ctx.arc(sw.x, sw.y, sw.radius, a0, a1);
+            ctx.closePath();
+            ctx.fillStyle = outerGrad;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(sw.x, sw.y, sw.radius, a0, a1);
+            ctx.strokeStyle = `rgba(255, 120, 72, ${sw.alpha * 0.32})`;
+            ctx.lineWidth = 1.8 * sw.alpha + 0.8;
+            ctx.stroke();
+          }
+
+          // Tier 2: Side-Back 60° wings (medium orange)
+          const wingGrad = ctx.createRadialGradient(sw.x, sw.y, inner, sw.x, sw.y, sw.radius);
+          wingGrad.addColorStop(0, 'rgba(255, 90, 54, 0)');
+          wingGrad.addColorStop(0.72, `rgba(255, 90, 54, ${sw.alpha * 0.24})`);
+          wingGrad.addColorStop(1, `rgba(255, 145, 90, ${sw.alpha * 0.52})`);
+
+          for (const [a0, a1] of [
+            [ra - sideBackHalf, ra - backHalf],
+            [ra + backHalf, ra + sideBackHalf]
           ]) {
             ctx.beginPath();
             ctx.moveTo(sw.x, sw.y);
@@ -3189,25 +3481,26 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
 
             ctx.beginPath();
             ctx.arc(sw.x, sw.y, sw.radius, a0, a1);
-            ctx.strokeStyle = `rgba(255, 120, 72, ${sw.alpha * 0.58})`;
-            ctx.lineWidth = 3 * sw.alpha + 1.2;
+            ctx.strokeStyle = `rgba(255, 135, 82, ${sw.alpha * 0.65})`;
+            ctx.lineWidth = 3.4 * sw.alpha + 1.4;
             ctx.stroke();
           }
 
+          // Tier 1: Center Back 60° core (strongest white-orange)
           const coreGrad = ctx.createRadialGradient(sw.x, sw.y, inner, sw.x, sw.y, sw.radius);
           coreGrad.addColorStop(0, 'rgba(255, 90, 54, 0)');
-          coreGrad.addColorStop(0.65, `rgba(255, 115, 55, ${sw.alpha * 0.52})`);
+          coreGrad.addColorStop(0.65, `rgba(255, 115, 55, ${sw.alpha * 0.56})`);
           coreGrad.addColorStop(1, `rgba(255, 245, 225, ${sw.alpha * 0.96})`);
 
           ctx.beginPath();
           ctx.moveTo(sw.x, sw.y);
-          ctx.arc(sw.x, sw.y, sw.radius, ra - coreHalf, ra + coreHalf);
+          ctx.arc(sw.x, sw.y, sw.radius, ra - backHalf, ra + backHalf);
           ctx.closePath();
           ctx.fillStyle = coreGrad;
           ctx.fill();
 
           ctx.beginPath();
-          ctx.arc(sw.x, sw.y, sw.radius, ra - coreHalf, ra + coreHalf);
+          ctx.arc(sw.x, sw.y, sw.radius, ra - backHalf, ra + backHalf);
           ctx.strokeStyle = '#ffffff';
           ctx.shadowColor = '#ff6a3d';
           ctx.shadowBlur = 24;
@@ -3216,27 +3509,33 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
           ctx.stroke();
 
           ctx.shadowBlur = 0;
-          ctx.strokeStyle = `rgba(255, 220, 175, ${sw.alpha * 0.5})`;
-          ctx.lineWidth = 1.5;
-          for (const edgeAng of [ra - coreHalf, ra + coreHalf]) {
+          ctx.strokeStyle = `rgba(255, 220, 175, ${sw.alpha * 0.45})`;
+          ctx.lineWidth = 1.4;
+          for (const edgeAng of [ra - backHalf, ra + backHalf, ra - sideBackHalf, ra + sideBackHalf]) {
             ctx.beginPath();
             ctx.moveTo(
-              sw.x + Math.cos(edgeAng) * Math.max(16, sw.radius - 26),
-              sw.y + Math.sin(edgeAng) * Math.max(16, sw.radius - 26)
+              sw.x + Math.cos(edgeAng) * Math.max(16, sw.radius - 24),
+              sw.y + Math.sin(edgeAng) * Math.max(16, sw.radius - 24)
             );
             ctx.lineTo(sw.x + Math.cos(edgeAng) * sw.radius, sw.y + Math.sin(edgeAng) * sw.radius);
             ctx.stroke();
           }
         } else {
           ctx.beginPath();
-          ctx.arc(sw.x, sw.y, sw.radius, ra - wingHalf, ra + wingHalf);
-          ctx.strokeStyle = `rgba(255, 95, 50, ${sw.alpha * 0.35})`;
-          ctx.lineWidth = 2;
+          ctx.arc(sw.x, sw.y, sw.radius, ra - frontSideHalf, ra + frontSideHalf);
+          ctx.strokeStyle = `rgba(255, 95, 50, ${sw.alpha * 0.22})`;
+          ctx.lineWidth = 1.6;
           ctx.stroke();
 
           ctx.beginPath();
-          ctx.arc(sw.x, sw.y, sw.radius, ra - coreHalf, ra + coreHalf);
-          ctx.strokeStyle = `rgba(255, 190, 140, ${sw.alpha * 0.85})`;
+          ctx.arc(sw.x, sw.y, sw.radius, ra - sideBackHalf, ra + sideBackHalf);
+          ctx.strokeStyle = `rgba(255, 115, 65, ${sw.alpha * 0.42})`;
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(sw.x, sw.y, sw.radius, ra - backHalf, ra + backHalf);
+          ctx.strokeStyle = `rgba(255, 195, 145, ${sw.alpha * 0.85})`;
           ctx.lineWidth = 4;
           ctx.stroke();
         }
@@ -3530,9 +3829,6 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     ctx.restore();
 
     this._renderBonusOffscreenIndicators(ctx, p, w, h);
-    if (this.isTouchDevice && this.state === 'playing') {
-      this._renderTouchJoystick(ctx, w, h);
-    }
   }
 
   private _renderProjectile(ctx: CanvasRenderingContext2D, proj: Projectile): void {
@@ -3803,53 +4099,26 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
     ctx.save();
     ctx.translate(p.x, p.y);
 
-    const aimDist = this.aimDistance || 175;
+    // Clean directional aim sightline (no persistent hover depth reticle — tap on cymbal beat to set depth!)
+    const sightLen = this.width < 500 ? 78 : 96;
     ctx.save();
     ctx.rotate(p.facingAngle);
     ctx.beginPath();
     ctx.setLineDash([5, 6]);
     ctx.moveTo(p.radius + 10, 0);
-    ctx.lineTo(Math.max(p.radius + 16, aimDist - 12), 0);
-    ctx.strokeStyle = 'rgba(0, 229, 255, 0.42)';
+    ctx.lineTo(sightLen, 0);
+    ctx.strokeStyle = 'rgba(0, 229, 255, 0.38)';
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const chevDist = Math.min(aimDist - 22, this.width < 500 ? 74 : 84);
-    if (chevDist > p.radius + 22) {
-      ctx.beginPath();
-      ctx.moveTo(chevDist, 0);
-      ctx.lineTo(chevDist - 10, -5.5);
-      ctx.lineTo(chevDist - 7, 0);
-      ctx.lineTo(chevDist - 10, 5.5);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(0, 229, 255, 0.85)';
-      ctx.fill();
-    }
-
-    const retR = 9.5 + this.beatPulse * 2.2;
     ctx.beginPath();
-    ctx.arc(aimDist, 0, retR, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(0, 229, 255, 0.78)';
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(aimDist - retR - 4, 0);
-    ctx.lineTo(aimDist - retR + 2, 0);
-    ctx.moveTo(aimDist + retR - 2, 0);
-    ctx.lineTo(aimDist + retR + 4, 0);
-    ctx.moveTo(aimDist, -retR - 4);
-    ctx.lineTo(aimDist, -retR + 2);
-    ctx.moveTo(aimDist, retR - 2);
-    ctx.lineTo(aimDist, retR + 4);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(aimDist, 0, 2.3, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
+    ctx.moveTo(sightLen + 6, 0);
+    ctx.lineTo(sightLen - 5, -5.5);
+    ctx.lineTo(sightLen - 2, 0);
+    ctx.lineTo(sightLen - 5, 5.5);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(0, 229, 255, 0.85)';
     ctx.fill();
     ctx.restore();
 
@@ -4094,35 +4363,6 @@ export class BeatSurvivorGame implements UpgradeGameBridge {
       ctx.fillText(e.bonusLabel || '★ BONUS', 0, -14);
       ctx.restore();
     }
-  }
-
-  private _renderTouchJoystick(ctx: CanvasRenderingContext2D, _w: number, h: number): void {
-    const baseX = this.moveTouch.id !== null ? this.moveTouch.startX : 68;
-    const baseY = this.moveTouch.id !== null ? this.moveTouch.startY : h - 68;
-    const knobX = baseX + this.moveTouch.dx * 36;
-    const knobY = baseY + this.moveTouch.dy * 36;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(baseX, baseY, 40, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-    ctx.strokeStyle = 'rgba(0, 229, 255, 0.35)';
-    ctx.lineWidth = 2;
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(knobX, knobY, 17, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0, 229, 255, 0.45)';
-    ctx.fill();
-
-    if (this.moveTouch.id === null) {
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
-      ctx.font = '700 9.5px "Inter", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('MOVE', baseX, baseY + 3);
-    }
-    ctx.restore();
   }
 
   private _drawPolygon(ctx: CanvasRenderingContext2D, sides: number, radius: number): void {

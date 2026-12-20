@@ -27,8 +27,9 @@ export type HiHatCell = null | 'c' | 'c2' | 'o' | 'p';
 export type CellValue = StandardCell | SnareCell | RideCell | HiHatCell;
 
 export type BonusCategoryId = 'snare' | 'kick' | 'hihat' | 'cymbals' | 'toms' | 'groove';
+export type RarityId = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 export type GrooveCategoryId = 'rock' | 'funk' | 'club' | 'jazz' | 'hiphop' | 'master';
-export type GamePhase = 'title' | 'playing' | 'paused' | 'bonus' | 'gameover';
+export type GamePhase = 'title' | 'starter' | 'playing' | 'paused' | 'bonus' | 'gameover';
 export type HomeTabId = 'play' | 'achievements';
 
 export interface FeelPreset {
@@ -128,11 +129,22 @@ export interface TrackState {
   unlocked: boolean;
   muted: boolean;
   level: number;
+  damageBonus: number;
   rimUnlocked: boolean;
   bars: CellValue[][];
 }
 
 export type TrackMap = Record<WeaponId, TrackState>;
+
+export interface RarityDef {
+  id: RarityId;
+  rank: number;
+  label: string;
+  shortLabel: string;
+  color: string;
+  hpMult: number;
+  dmgBoost: number;
+}
 
 export interface BonusCategoryDef {
   id: BonusCategoryId;
@@ -180,6 +192,7 @@ export interface PlayerState {
   invulnTimer: number;
   hitFlash: number;
   facingAngle: number;
+  globalDamageMult: number;
 }
 
 export interface CareerStats {
@@ -196,7 +209,7 @@ export interface UpgradeContext {
   feel: FeelId;
   activeBar4Fill: Bar4FillId;
   bonusesWon: number;
-  bonusCategory?: BonusCategoryId | null;
+  bonusRarity?: RarityId | null;
 }
 
 export interface UpgradeGameBridge {
@@ -211,6 +224,7 @@ export interface UpgradeGameBridge {
 export interface UpgradeCard {
   id: string;
   group: string;
+  rarity: RarityId;
   priority?: number;
   weapon: WeaponId | null;
   color: string;
